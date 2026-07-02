@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(Get-ChildItem \"C:\\\\Users\\\\CRO\\\\future-me-ai\\\\src\" -Recurse | Select-Object FullName | Where-Object { $_.FullName -notmatch 'node_modules' })"
+    ]
+  }
+}

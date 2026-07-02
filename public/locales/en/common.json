@@ -1,0 +1,73 @@
+{
+  "app": {
+    "name": "Future Me AI",
+    "tagline": "What Will You Become?"
+  },
+  "nav": {
+    "home": "Home",
+    "generate": "Get Started",
+    "dashboard": "Dashboard",
+    "admin": "Admin",
+    "signIn": "Sign In",
+    "signUp": "Sign Up",
+    "signOut": "Sign Out"
+  },
+  "hero": {
+    "badge": "✨ Magic AI Photo Transformation",
+    "title": "What Will You",
+    "titleHighlight": "Become?",
+    "subtitle": "Upload your child's photo and watch the magic happen!",
+    "cta": "Start the Magic",
+    "ctaSub": "Free • No signup required"
+  },
+  "generate": {
+    "uploadTitle": "Upload Your Photo",
+    "uploadSubtitle": "Take a photo or upload from gallery",
+    "careerTitle": "Choose a Career",
+    "careerSubtitle": "Pick any career to see the transformation!",
+    "childName": "Child's name (optional)",
+    "nameHint": "e.g. Sara, Ahmed..."
+  },
+  "result": {
+    "title": "🎉 Your Future Is Here!",
+    "subtitle": "Amazing! Look at this future",
+    "download": "Download",
+    "share": "Share",
+    "print": "Print",
+    "email": "Send Email",
+    "qrCode": "QR Code",
+    "certificate": "Certificate",
+    "generateAgain": "Generate Again",
+    "beforeAfter": "Before / After"
+  },
+  "careers": {
+    "searchPlaceholder": "Search careers...",
+    "all": "All",
+    "noResults": "No careers found"
+  },
+  "loading": {
+    "messages": [
+      "Finding your future...",
+      "Preparing your career outfit...",
+      "Building the perfect environment...",
+      "Creating magic just for you...",
+      "Almost ready...",
+      "Adding final touches...",
+      "Your future is almost here...",
+      "Making you look amazing..."
+    ]
+  },
+  "errors": {
+    "uploadFailed": "Upload failed. Please try again.",
+    "generationFailed": "Generation failed. Please try again.",
+    "tooLarge": "File too large. Maximum 10MB.",
+    "invalidFormat": "Invalid file format.",
+    "rateLimit": "Too many requests. Please wait a moment.",
+    "generic": "Something went wrong. Please try again."
+  },
+  "accessibility": {
+    "skipToContent": "Skip to content",
+    "toggleTheme": "Toggle dark/light mode",
+    "toggleLanguage": "Switch language"
+  }
+}

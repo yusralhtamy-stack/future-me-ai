@@ -1,0 +1,48 @@
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print,
+  nav,
+  header,
+  footer,
+  .print-hide {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  body {
+    background: white !important;
+    color: black !important;
+  }
+
+  .print-container {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* 4x6 photo size */
+  .print-4x6 {
+    width: 4in;
+    height: 6in;
+    page-break-after: always;
+  }
+
+  /* A4 certificate */
+  .print-a4 {
+    width: 297mm;
+    height: 210mm;
+    page-break-after: always;
+  }
+
+  @page {
+    margin: 0.5cm;
+  }
+}
