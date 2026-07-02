@@ -13,18 +13,18 @@ export function buildNegativePrompt(): string {
 }
 
 /**
- * Prompt for identity-preserving models (fal.ai PuLID / InstantID).
- * The model extracts face identity from the reference image, so the prompt
- * describes the adult professional scene — NOT the face.
+ * Prompt for identity-preserving models (fal.ai pipeline: age-modify → PuLID).
+ * Age transformation is handled upstream by age-modify, so this prompt ONLY
+ * describes the professional scene — never the face or age.
  */
 export function buildCareerPrompt(career: Career, childContext?: string): string {
   const accessories = career.accessories.join(", ");
 
-  return `Photorealistic professional portrait, confident young adult in their late 20s, working as a ${career.nameEn}.
+  return `Photorealistic professional portrait of a ${career.nameEn}.
 ${career.promptTemplate}.
-Wearing: ${accessories}.
-Background: ${career.environment}.
-High-end studio portrait photography, sharp facial features, professional soft-box lighting, natural skin texture, 8K resolution, bokeh background.${childContext ? `\n${childContext}` : ""}`;
+Wearing ${accessories}.
+${career.environment} background.
+High-end studio photography, professional soft-box lighting, sharp focus, natural skin texture, 8K resolution.${childContext ? `\nContext: ${childContext}` : ""}`;
 }
 
 /**

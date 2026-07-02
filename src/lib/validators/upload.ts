@@ -11,6 +11,7 @@ export const uploadSchema = z.object({
   locale: z.enum(["en", "ar"]).default("en"),
   sessionId: z.string().min(1, "Session ID required"),
   childName: z.string().max(50).optional(),
+  shouldEnhanceFace: z.boolean().optional(),
 });
 
 export type UploadInput = z.infer<typeof uploadSchema>;

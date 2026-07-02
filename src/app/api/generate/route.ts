@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid request", details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const { imageBase64, preprocessedBase64, careerId, locale, sessionId, childName } = parsed.data;
+    const { imageBase64, preprocessedBase64, careerId, locale, sessionId, childName, shouldEnhanceFace } = parsed.data;
 
     // Prefer the server-preprocessed image (face-detected crop + enhanced)
     const referenceBase64 = preprocessedBase64 ?? imageBase64;
@@ -171,6 +171,7 @@ export async function POST(req: NextRequest) {
         referenceImageBase64: referenceBase64,
         quality: "hd",
         style: "vivid",
+        shouldEnhanceFace: shouldEnhanceFace ?? false,
       });
 
       if (!result.success || (!result.imageUrl && !result.imageBase64)) {

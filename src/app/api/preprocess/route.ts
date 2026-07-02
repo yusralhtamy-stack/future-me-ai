@@ -154,9 +154,11 @@ export async function POST(req: NextRequest) {
       processedBase64,
       facePreviewBase64,
       quality: {
-        brightness:    Math.round(brightness),
-        sharpness:     Math.round(blurScore),
-        faceDetected:  detected,
+        brightness:       Math.round(brightness),
+        sharpness:        Math.round(blurScore),
+        faceDetected:     detected,
+        // Flag for the generate route: run CodeFormer when face is moderately blurry
+        shouldEnhanceFace: blurScore < 100,
       },
     });
   } catch (err) {

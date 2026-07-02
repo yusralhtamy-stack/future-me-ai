@@ -11,6 +11,8 @@ export interface ImageGenerationRequest {
   height?: number;
   quality?: "standard" | "hd";
   style?: "vivid" | "natural";
+  /** When true, the provider should run CodeFormer face restoration before generation. */
+  shouldEnhanceFace?: boolean;
 }
 
 export interface ImageGenerationResult {

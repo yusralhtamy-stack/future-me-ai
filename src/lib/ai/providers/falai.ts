@@ -10,7 +10,6 @@ const DEFAULT_NEGATIVE = [
 ].join(", ");
 
 function initFal(): void {
-  // fal auto-reads FAL_KEY from process.env; reconfigure only if using the FAL_API_KEY alias
   if (!process.env.FAL_KEY && process.env.FAL_API_KEY) {
     fal.config({ credentials: process.env.FAL_API_KEY });
   }
@@ -30,6 +29,59 @@ async function fetchBase64(url: string): Promise<string> {
   return Buffer.from(await res.arrayBuffer()).toString("base64");
 }
 
+/**
+ * CodeFormer face restoration — sharpens and denoises low-quality or blurry
+ * faces while keeping fidelity=0.7 (balances quality vs identity).
+ * only_center_face: true avoids touching non-face regions.
+ * Returns the restored image URL, or the original URL on failure.
+ */
+async function enhanceWithCodeFormer(imageUrl: string): Promise<string> {
+  try {
+    console.log("[FalAI] Running CodeFormer face restoration…");
+    const result = await fal.subscribe("fal-ai/codeformer", {
+      input: {
+        image_url: imageUrl,
+        fidelity: 0.7,
+        face_upscale: false,
+        only_center_face: true,
+        upscale_factor: 1,
+      },
+    });
+    const url = result.data.image.url;
+    console.log("[FalAI] CodeFormer done:", url);
+    return url;
+  } catch (err) {
+    console.warn("[FalAI] CodeFormer failed, keeping original:", err);
+    return imageUrl;
+  }
+}
+
+/**
+ * Age-modify: transforms any face to an adult (target_age 28) while
+ * explicitly preserving identity (preserve_identity: true).
+ * This is the core identity bridge — child → adult with same features.
+ * Returns the aged image URL, or the original URL on failure.
+ */
+async function ageToAdult(imageUrl: string): Promise<string> {
+  try {
+    console.log("[FalAI] Running age-modify (child → adult 28)…");
+    const result = await fal.subscribe("fal-ai/image-apps-v2/age-modify", {
+      input: {
+        image_url: imageUrl,
+        target_age: 28,
+        preserve_identity: true,
+      },
+    });
+    const url = result.data.images[0]?.url;
+    if (!url) throw new Error("age-modify returned no URL");
+    console.log("[FalAI] Age-modify done:", url);
+    return url;
+  } catch (err) {
+    console.warn("[FalAI] Age-modify failed, using original face for generation:", err);
+    return imageUrl;
+  }
+}
+
 export class FalAIProvider implements AIProvider {
   name = "falai";
 
@@ -38,18 +90,30 @@ export class FalAIProvider implements AIProvider {
     initFal();
 
     try {
-      const faceImageUrl = await uploadToFal(request.referenceImageBase64);
+      // ── 1. Upload reference image ─────────────────────────────────────────────
+      const uploadedUrl = await uploadToFal(request.referenceImageBase64);
 
-      // ── Primary: PuLID — FLUX.1-based, highest identity + photorealism ────
+      // ── 2. CodeFormer: restore blurry/noisy faces (optional) ─────────────────
+      const restoredUrl = request.shouldEnhanceFace
+        ? await enhanceWithCodeFormer(uploadedUrl)
+        : uploadedUrl;
+
+      // ── 3. Age-modify: child → adult while preserving facial identity ─────────
+      // This extracts the facial geometry, skin tone, and features and re-renders
+      // them at age 28, giving PuLID a same-person adult reference instead of a child.
+      const adultFaceUrl = await ageToAdult(restoredUrl);
+
+      // ── 4a. Primary: PuLID (FLUX.1-based, highest identity fidelity) ──────────
       try {
+        console.log("[FalAI] Running PuLID with adult face reference…");
         const result = await fal.subscribe("fal-ai/pulid", {
           input: {
-            reference_images: [{ image_url: faceImageUrl }],
+            reference_images: [{ image_url: adultFaceUrl }],
             prompt: request.prompt,
             negative_prompt: request.negativePrompt ?? DEFAULT_NEGATIVE,
             guidance_scale: 4.0,
             id_scale: 1.0,
-            image_size: "square_hd",
+            image_size: "portrait_4_3",
             mode: "fidelity",
             num_inference_steps: 8,
             num_images: 1,
@@ -63,7 +127,7 @@ export class FalAIProvider implements AIProvider {
           success: true,
           imageBase64: await fetchBase64(url),
           provider: this.name,
-          model: "pulid",
+          model: "age-modify+pulid",
           generationTime: Date.now() - start,
           preservesIdentity: true,
         };
@@ -71,10 +135,11 @@ export class FalAIProvider implements AIProvider {
         console.warn("[FalAI] PuLID failed, falling back to IP-Adapter FaceID:", err);
       }
 
-      // ── Fallback: IP-Adapter FaceID SDXL — ControlNet identity injection ──
+      // ── 4b. Fallback: IP-Adapter FaceID SDXL ────────────────────────────────
+      console.log("[FalAI] Running IP-Adapter FaceID with adult face reference…");
       const fallback = await fal.subscribe("fal-ai/ip-adapter-face-id", {
         input: {
-          face_image_url: faceImageUrl,
+          face_image_url: adultFaceUrl,
           prompt: request.prompt,
           negative_prompt: request.negativePrompt ?? DEFAULT_NEGATIVE,
           guidance_scale: 7.5,
@@ -84,12 +149,11 @@ export class FalAIProvider implements AIProvider {
         },
       });
 
-      const fallbackUrl = fallback.data.image.url;
       return {
         success: true,
-        imageBase64: await fetchBase64(fallbackUrl),
+        imageBase64: await fetchBase64(fallback.data.image.url),
         provider: this.name,
-        model: "ip-adapter-faceid-sdxl",
+        model: "age-modify+ip-adapter-faceid",
         generationTime: Date.now() - start,
         preservesIdentity: true,
       };

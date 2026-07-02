@@ -37,6 +37,7 @@ export function useGeneration(): UseGenerationReturn {
 
       // ── Step 1: Face detection, crop, enhancement ─────────────────────────
       let preprocessedBase64: string | undefined;
+      let shouldEnhanceFace: boolean | undefined;
       let preprocessRejection: string | null = null;
 
       try {
@@ -51,10 +52,12 @@ export function useGeneration(): UseGenerationReturn {
             success: boolean;
             processedBase64?: string;
             rejectionReason?: string;
+            quality?: { shouldEnhanceFace?: boolean };
           };
 
           if (preprocessData.success && preprocessData.processedBase64) {
             preprocessedBase64 = preprocessData.processedBase64;
+            shouldEnhanceFace = preprocessData.quality?.shouldEnhanceFace;
           } else if (!preprocessData.success && preprocessData.rejectionReason) {
             preprocessRejection = preprocessData.rejectionReason;
           }
@@ -84,6 +87,7 @@ export function useGeneration(): UseGenerationReturn {
           locale,
           sessionId,
           childName,
+          shouldEnhanceFace,
         }),
       });
 
