@@ -15,7 +15,7 @@ interface FaceRegion {
 }
 
 async function detectFaceRegion(buffer: Buffer, S: number): Promise<FaceRegion> {
-  const D = 220;
+  const D = 200;
   const { data, info } = await sharp(buffer)
     .resize(D, D, { fit: "fill" })
     .removeAlpha()
@@ -24,35 +24,38 @@ async function detectFaceRegion(buffer: Buffer, S: number): Promise<FaceRegion> 
 
   const pixels = new Uint8Array(data);
   const ch = info.channels;
-  const searchRows = Math.floor(D * 0.58);
+
+  // Search only the center 70% × top 42% — that's where portrait faces live.
+  // Narrower window avoids picking up hands, arms, or body skin below the neck.
+  const xStart = Math.floor(D * 0.15);
+  const xEnd   = Math.floor(D * 0.85);
+  const yEnd   = Math.floor(D * 0.42);
 
   let sumX = 0, sumY = 0, count = 0;
-  let minX = D, maxX = 0, minY = D, maxY = 0;
 
-  for (let y = 0; y < searchRows; y++) {
-    for (let x = 0; x < D; x++) {
+  for (let y = 0; y < yEnd; y++) {
+    for (let x = xStart; x < xEnd; x++) {
       const idx = (y * D + x) * ch;
       if (isSkinPixel(pixels[idx], pixels[idx + 1], pixels[idx + 2])) {
         sumX += x; sumY += y; count++;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
       }
     }
   }
 
-  const scale = S / D;
+  const scale = S / D;   // = 3.84 when D=200, S=768
 
-  if (count < 60) {
-    return { cx: S * 0.50, cy: S * 0.27, r: S * 0.17, detected: false };
+  if (count < 40) {
+    return { cx: S * 0.50, cy: S * 0.27, r: S * 0.16, detected: false };
   }
 
   const cx = (sumX / count) * scale;
   const cy = (sumY / count) * scale;
-  const bboxW = (maxX - minX + 1) * scale;
-  const bboxH = (maxY - minY + 1) * scale;
-  const r = Math.max(S * 0.10, Math.min(S * 0.27, Math.max(bboxW, bboxH) * 0.52));
+
+  // Radius via pixel-count area: face ≈ ellipse with area π·r².
+  // sqrt(count/π) gives radius in detection pixels; multiply by scale.
+  // Clamped to [9%, 20%] of S — a portrait face is never the whole image.
+  const approxR = Math.sqrt(count / Math.PI) * scale;
+  const r = Math.max(S * 0.09, Math.min(S * 0.20, approxR));
 
   return { cx, cy, r, detected: true };
 }
@@ -96,7 +99,7 @@ export async function compositeFaceOntoCareerImage(
   ]);
 
   // ── 3. Crop original face + hair + neck region ────────────────────────────
-  const padFactor = 1.65;
+  const padFactor = 1.25;
   const oCropR = origFace.r * padFactor;
   const oL = Math.max(0, Math.round(origFace.cx - oCropR));
   const oT = Math.max(0, Math.round(origFace.cy - oCropR * 0.95));
