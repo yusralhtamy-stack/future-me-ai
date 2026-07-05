@@ -120,23 +120,42 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
-  // ── 5. Per-channel color match to career image lighting ───────────────────
+  // ── 5. Skin-pixel-only color match to career face lighting ───────────────
+  // Comparing skin pixels only (not hair/background) gives accurate tone mapping.
   const cReg = {
-    left:   Math.max(0, Math.round(careerFace.cx - careerFace.r * 1.2)),
-    top:    Math.max(0, Math.round(careerFace.cy - careerFace.r * 1.0)),
+    left:   Math.max(0, Math.round(careerFace.cx - careerFace.r * 1.1)),
+    top:    Math.max(0, Math.round(careerFace.cy - careerFace.r * 0.9)),
     width:  0,
     height: 0,
   };
-  cReg.width  = Math.min(Math.round(careerFace.r * 2.4), S - cReg.left);
-  cReg.height = Math.min(Math.round(careerFace.r * 2.4), S - cReg.top);
+  cReg.width  = Math.min(Math.round(careerFace.r * 2.2), S - cReg.left);
+  cReg.height = Math.min(Math.round(careerFace.r * 2.2), S - cReg.top);
 
-  const [cStats, pStats] = await Promise.all([
-    sharp(careerBuf).extract(cReg).stats(),
-    sharp(facePatch).stats(),
+  async function skinMeans(buf: Buffer, region?: typeof cReg): Promise<[number, number, number]> {
+    const src = region ? sharp(buf).extract(region) : sharp(buf);
+    const { data, info } = await src.removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const px = new Uint8Array(data);
+    let rS = 0, gS = 0, bS = 0, n = 0;
+    for (let i = 0; i < px.length; i += info.channels) {
+      if (isSkinPixel(px[i], px[i + 1], px[i + 2])) {
+        rS += px[i]; gS += px[i + 1]; bS += px[i + 2]; n++;
+      }
+    }
+    if (n < 20) {
+      const st = await (region ? sharp(buf).extract(region) : sharp(buf)).stats();
+      return [st.channels[0].mean, st.channels[1].mean, st.channels[2].mean];
+    }
+    return [rS / n, gS / n, bS / n];
+  }
+
+  const [careerSkin, patchSkin] = await Promise.all([
+    skinMeans(careerBuf, cReg),
+    skinMeans(facePatch),
   ]);
 
+  // Cap raised to 2.2 — large differences in white-balance require it
   const adj = (i: number) =>
-    Math.min(1.40, Math.max(0.72, cStats.channels[i].mean / (pStats.channels[i].mean + 1)));
+    Math.min(2.2, Math.max(0.50, careerSkin[i] / (patchSkin[i] + 1)));
 
   facePatch = await sharp(facePatch)
     .recomb([[adj(0), 0, 0], [0, adj(1), 0], [0, 0, adj(2)]])
@@ -144,16 +163,17 @@ export async function compositeFaceOntoCareerImage(
     .toBuffer();
 
   // ── 6. Soft elliptical mask same size as face patch ───────────────────────
-  const blurSd = Math.round(tW * 0.11);
+  // Larger blur (16% vs 11%) hides the seam between face and career background.
+  const blurSd = Math.round(tW * 0.16);
   const maskSvg = Buffer.from(
     `<svg width="${tW}" height="${tH}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <filter id="f" x="-20%" y="-20%" width="140%" height="140%">
+        <filter id="f" x="-25%" y="-25%" width="150%" height="150%">
           <feGaussianBlur stdDeviation="${blurSd}"/>
         </filter>
       </defs>
       <ellipse cx="${Math.round(tW / 2)}" cy="${Math.round(tH * 0.46)}"
-               rx="${Math.round(tW * 0.46)}" ry="${Math.round(tH * 0.49)}"
+               rx="${Math.round(tW * 0.41)}" ry="${Math.round(tH * 0.41)}"
                fill="white" filter="url(#f)"/>
     </svg>`
   );
@@ -171,7 +191,7 @@ export async function compositeFaceOntoCareerImage(
 
   // ── 7. Paste onto career image at the detected face position ──────────────
   const pL = Math.max(0, Math.round(careerFace.cx - tW / 2));
-  const pT = Math.max(0, Math.round(careerFace.cy - tH * 0.46));
+  const pT = Math.max(0, Math.round(careerFace.cy - tH * 0.46));  // face is at 46% height in patch
 
   const clW = Math.min(tW, S - pL);
   const clH = Math.min(tH, S - pT);
