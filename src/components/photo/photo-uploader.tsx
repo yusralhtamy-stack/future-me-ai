@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useDropzone } from "react-dropzone";
 import { motion, AnimatePresence } from "framer-motion";
-import { Camera, Upload, RotateCcw, Check, X, ImageIcon } from "lucide-react";
+import { Upload, RotateCcw, Check, X, ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fileToBase64 } from "@/lib/utils";
@@ -16,30 +16,22 @@ interface PhotoUploaderProps {
 
 const t = {
   en: {
-    title: "Upload Your Photo",
-    subtitle: "Take a photo or upload from your gallery",
     dragHint: "Drag & drop your photo here",
-    orText: "or",
-    takePhoto: "Take Photo",
-    uploadPhoto: "Upload Photo",
-    retake: "Retake",
+    uploadPhoto: "Choose Photo",
+    retake: "Change Photo",
     usePhoto: "Use This Photo",
     error: "Something went wrong",
     formats: "JPG, PNG, WEBP up to 10MB",
-    tip: "📸 For best results: close-up photo of your child's face, centered, looking at camera",
+    tip: "📸 For best results: clear, front-facing photo of the child's face",
   },
   ar: {
-    title: "ارفع صورتك",
-    subtitle: "التقط صورة أو ارفعها من معرضك",
     dragHint: "اسحب وأفلت صورتك هنا",
-    orText: "أو",
-    takePhoto: "التقاط صورة",
-    uploadPhoto: "رفع صورة",
-    retake: "إعادة الالتقاط",
+    uploadPhoto: "اختر صورة",
+    retake: "تغيير الصورة",
     usePhoto: "استخدام هذه الصورة",
     error: "حدث خطأ ما",
     formats: "JPG، PNG، WEBP حتى 10 ميغابايت",
-    tip: "📸 أفضل النتائج: صورة قريبة لوجه طفلك، في المنتصف، ينظر إلى الكاميرا",
+    tip: "📸 أفضل النتائج: صورة واضحة لوجه الطفل من الأمام",
   },
 };
 
@@ -47,10 +39,6 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
   const [preview, setPreview] = useState<string | null>(null);
   const [base64, setBase64] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showCamera, setShowCamera] = useState(false);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const text = t[locale];
   const isRtl = locale === "ar";
 
@@ -63,8 +51,7 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
 
     try {
       const b64 = await fileToBase64(file);
-      const dataUrl = `data:${file.type};base64,${b64}`;
-      setPreview(dataUrl);
+      setPreview(`data:${file.type};base64,${b64}`);
       setBase64(b64);
       setError(null);
     } catch {
@@ -79,44 +66,10 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
     maxSize: 10 * 1024 * 1024,
   });
 
-  const startCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
-      setCameraStream(stream);
-      setShowCamera(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch {
-      setError("Camera access denied");
-    }
-  };
-
-  const capturePhoto = () => {
-    if (!videoRef.current || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    canvas.width = videoRef.current.videoWidth;
-    canvas.height = videoRef.current.videoHeight;
-    canvas.getContext("2d")?.drawImage(videoRef.current, 0, 0);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-    const b64 = dataUrl.replace(/^data:image\/jpeg;base64,/, "");
-    setPreview(dataUrl);
-    setBase64(b64);
-    stopCamera();
-    setError(null);
-  };
-
-  const stopCamera = () => {
-    cameraStream?.getTracks().forEach(t => t.stop());
-    setCameraStream(null);
-    setShowCamera(false);
-  };
-
   const reset = () => {
     setPreview(null);
     setBase64(null);
     setError(null);
-    stopCamera();
   };
 
   const confirmPhoto = () => {
@@ -126,39 +79,8 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
   return (
     <div className={cn("w-full max-w-lg mx-auto", isRtl && "rtl")}>
       <AnimatePresence mode="wait">
-        {/* Camera view */}
-        {showCamera && (
-          <motion.div
-            key="camera"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="relative rounded-3xl overflow-hidden bg-black shadow-2xl"
-          >
-            <video ref={videoRef} autoPlay playsInline className="w-full aspect-square object-cover" />
-            <canvas ref={canvasRef} className="hidden" />
-            <div className="absolute inset-0 border-4 border-white/30 rounded-3xl pointer-events-none" />
-            {/* Face guide overlay */}
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="w-48 h-60 border-4 border-white/60 rounded-[50%]" />
-            </div>
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4">
-              <Button onClick={stopCamera} variant="ghost" className="bg-white/20 text-white hover:bg-white/30 rounded-full" size="icon">
-                <X className="h-5 w-5" />
-              </Button>
-              <motion.button
-                whileTap={{ scale: 0.9 }}
-                onClick={capturePhoto}
-                className="w-16 h-16 rounded-full bg-white shadow-lg border-4 border-white/50 hover:scale-105 transition-transform"
-              >
-                <div className="w-full h-full rounded-full bg-white" />
-              </motion.button>
-            </div>
-          </motion.div>
-        )}
-
         {/* Photo preview */}
-        {preview && !showCamera && (
+        {preview && (
           <motion.div
             key="preview"
             initial={{ opacity: 0, scale: 0.95 }}
@@ -191,7 +113,7 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
         )}
 
         {/* Upload area */}
-        {!preview && !showCamera && (
+        {!preview && (
           <motion.div
             key="upload"
             initial={{ opacity: 0, y: 20 }}
@@ -199,7 +121,6 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
             exit={{ opacity: 0, y: -20 }}
             className="space-y-4"
           >
-            {/* Dropzone */}
             <div
               {...getRootProps()}
               className={cn(
@@ -222,26 +143,13 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
                   <p className="font-bold text-lg">{isDragActive ? "Drop it here! 🎯" : text.dragHint}</p>
                   <p className="text-[var(--muted-foreground)] text-sm mt-1">{text.formats}</p>
                 </div>
-                <Button variant="outline" className="mt-2">
+                <Button variant="outline" className="mt-2" type="button">
                   <Upload className="h-4 w-4" />
                   {text.uploadPhoto}
                 </Button>
               </motion.div>
             </div>
 
-            <div className="flex items-center gap-4">
-              <div className="flex-1 h-px bg-[var(--border)]" />
-              <span className="text-[var(--muted-foreground)] text-sm">{text.orText}</span>
-              <div className="flex-1 h-px bg-[var(--border)]" />
-            </div>
-
-            {/* Camera button */}
-            <Button onClick={startCamera} variant="outline" size="lg" className="w-full">
-              <Camera className="h-5 w-5" />
-              {text.takePhoto}
-            </Button>
-
-            {/* Error */}
             {error && (
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
@@ -253,7 +161,6 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
               </motion.div>
             )}
 
-            {/* Tip */}
             <div className="text-center text-sm text-[var(--muted-foreground)]">{text.tip}</div>
           </motion.div>
         )}

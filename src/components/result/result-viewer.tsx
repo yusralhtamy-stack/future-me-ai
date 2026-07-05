@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { Download, Share2, RotateCcw, Heart, Printer, Mail, QrCode, Award } from "lucide-react";
+import { Download, Share2, RotateCcw, Heart, Printer, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,10 +28,7 @@ const t = {
     share: "Share",
     print: "Print",
     email: "Send Email",
-    qr: "QR Code",
-    certificate: "Certificate",
     again: "Generate Again",
-    save: "Save",
     compare: "Before / After",
     emailPlaceholder: "Parent's email...",
     send: "Send",
@@ -45,10 +42,7 @@ const t = {
     share: "مشاركة",
     print: "طباعة",
     email: "إرسال بريد",
-    qr: "رمز QR",
-    certificate: "شهادة",
     again: "توليد مرة أخرى",
-    save: "حفظ",
     compare: "قبل / بعد",
     emailPlaceholder: "بريد ولي الأمر...",
     send: "إرسال",
@@ -61,7 +55,6 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
   const [showConfetti, setShowConfetti] = useState(true);
   const [showCompare, setShowCompare] = useState(false);
   const [emailDialog, setEmailDialog] = useState(false);
-  const [qrDialog, setQrDialog] = useState(false);
   const [email, setEmail] = useState("");
   const [emailSent, setEmailSent] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
@@ -85,7 +78,6 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
       text: `${text.shareMsg} 🌟 #FutureMeAI`,
       url: `${window.location.origin}/result/${image.id}`,
     };
-
     if (navigator.share) {
       await navigator.share(shareData);
     } else {
@@ -121,12 +113,7 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
       )}
 
       <div className="max-w-2xl mx-auto space-y-6">
-        {/* Title */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
+        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="text-center">
           <h1 className="text-3xl md:text-4xl font-black gradient-text mb-2">{text.title}</h1>
           <p className="text-[var(--muted-foreground)]">
             {text.subtitle} <strong style={{ color: image.career?.color }}>{careerName}</strong>!
@@ -138,7 +125,7 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.2 }}
-          className="relative rounded-3xl overflow-hidden shadow-2xl group"
+          className="relative rounded-3xl overflow-hidden shadow-2xl"
         >
           <div className="relative aspect-square w-full">
             <Image
@@ -150,8 +137,6 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
               priority
             />
           </div>
-
-          {/* Career label overlay */}
           <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent p-6">
             <div className="flex items-center gap-3">
               <span className="text-3xl">{image.career?.icon}</span>
@@ -161,8 +146,6 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
               </div>
             </div>
           </div>
-
-          {/* Like button */}
           <motion.button
             whileTap={{ scale: 0.8 }}
             onClick={() => setIsLiked(!isLiked)}
@@ -172,13 +155,12 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
           </motion.button>
         </motion.div>
 
-        {/* Before/After compare toggle */}
+        {/* Before/After compare */}
         {originalImageUrl && (
           <Button variant="outline" onClick={() => setShowCompare(!showCompare)} className="w-full">
             {showCompare ? "↩ Back to Result" : `⇄ ${text.compare}`}
           </Button>
         )}
-
         <AnimatePresence>
           {showCompare && originalImageUrl && (
             <motion.div
@@ -224,31 +206,17 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
           </Button>
         </motion.div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Button onClick={() => window.print()} variant="outline" className="flex-col h-auto py-3 gap-1">
-            <Printer className="h-5 w-5" />
-            <span className="text-xs">{text.print}</span>
-          </Button>
-          <Button onClick={() => setQrDialog(true)} variant="outline" className="flex-col h-auto py-3 gap-1">
-            <QrCode className="h-5 w-5" />
-            <span className="text-xs">{text.qr}</span>
-          </Button>
-          <Button asChild variant="outline" className="flex-col h-auto py-3 gap-1">
-            <a href={`/api/certificate?id=${image.id}&locale=${locale}`} target="_blank" rel="noopener noreferrer">
-              <Award className="h-5 w-5" />
-              <span className="text-xs">{text.certificate}</span>
-            </a>
-          </Button>
-        </div>
+        <Button onClick={() => window.print()} variant="outline" className="w-full gap-2">
+          <Printer className="h-4 w-4" />
+          {text.print}
+        </Button>
 
-        {/* Generate Again */}
         <Button onClick={onGenerateAgain} variant="outline" size="lg" className="w-full">
           <RotateCcw className="h-4 w-4" />
           {text.again}
         </Button>
       </div>
 
-      {/* Email Dialog */}
       <Dialog open={emailDialog} onOpenChange={setEmailDialog}>
         <DialogContent>
           <DialogHeader>
@@ -264,25 +232,6 @@ export function ResultViewer({ image, originalImageUrl, locale, onGenerateAgain 
             <Button onClick={handleSendEmail} variant="magic" className="w-full" disabled={emailSent}>
               {emailSent ? text.emailSent : text.send}
             </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* QR Dialog */}
-      <Dialog open={qrDialog} onOpenChange={setQrDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{locale === "en" ? "Scan to Download" : "امسح للتحميل"}</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col items-center gap-4 py-4">
-            <img
-              src={`/api/qr?url=${encodeURIComponent(`${window.location?.origin ?? ""}/result/${image.id}`)}`}
-              alt="QR Code"
-              className="w-48 h-48 rounded-2xl"
-            />
-            <p className="text-sm text-[var(--muted-foreground)] text-center">
-              {locale === "en" ? "Parents can scan this QR code to download the image on their phone" : "يمكن لولي الأمر مسح رمز QR لتحميل الصورة على هاتفه"}
-            </p>
           </div>
         </DialogContent>
       </Dialog>
