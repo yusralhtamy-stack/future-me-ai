@@ -223,7 +223,7 @@ export async function POST(req: NextRequest) {
     let finalBase64 = generatedBase64;
     if (!resultMeta.preservesIdentity) {
       try {
-        finalBase64 = await compositeFaceOntoCareerImage(imageBase64, generatedBase64);
+        finalBase64 = await compositeFaceOntoCareerImage(referenceBase64, generatedBase64);
       } catch (err) {
         console.error("Face composite failed, using raw AI output:", err);
       }

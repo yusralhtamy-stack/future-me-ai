@@ -1,18 +1,73 @@
-/**
- * Face-preserving composite — "Inverted + Face-Oval" approach.
- *
- * Architecture:
- *   Layer 1 (base):    career image  — provides the outfit + background everywhere
- *   Layer 2 (middle):  original face — overlaid in upper oval, fades at neck
- *   Layer 3 (top):     career image  — re-overlaid in the LOWER portion only,
- *                                      so the career outfit cleanly covers the
- *                                      original body/clothes below the face
- *
- * This way the original face is NEVER resized or distorted. It simply shows
- * through the top-center oval while the career backdrop fills everything else.
- */
-import sharp, { type Stats as SharpStats } from "sharp";
+import sharp from "sharp";
 
+function isSkinPixel(r: number, g: number, b: number): boolean {
+  const Y  =  0.299 * r + 0.587 * g + 0.114 * b;
+  const Cb = 128 - 0.16874 * r - 0.33126 * g + 0.5 * b;
+  const Cr = 128 + 0.5 * r - 0.41869 * g - 0.08131 * b;
+  return Y > 60 && Cb >= 77 && Cb <= 127 && Cr >= 133 && Cr <= 173;
+}
+
+interface FaceRegion {
+  cx: number;
+  cy: number;
+  r: number;
+  detected: boolean;
+}
+
+async function detectFaceRegion(buffer: Buffer, S: number): Promise<FaceRegion> {
+  const D = 220;
+  const { data, info } = await sharp(buffer)
+    .resize(D, D, { fit: "fill" })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const pixels = new Uint8Array(data);
+  const ch = info.channels;
+  const searchRows = Math.floor(D * 0.58);
+
+  let sumX = 0, sumY = 0, count = 0;
+  let minX = D, maxX = 0, minY = D, maxY = 0;
+
+  for (let y = 0; y < searchRows; y++) {
+    for (let x = 0; x < D; x++) {
+      const idx = (y * D + x) * ch;
+      if (isSkinPixel(pixels[idx], pixels[idx + 1], pixels[idx + 2])) {
+        sumX += x; sumY += y; count++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  const scale = S / D;
+
+  if (count < 60) {
+    return { cx: S * 0.50, cy: S * 0.27, r: S * 0.17, detected: false };
+  }
+
+  const cx = (sumX / count) * scale;
+  const cy = (sumY / count) * scale;
+  const bboxW = (maxX - minX + 1) * scale;
+  const bboxH = (maxY - minY + 1) * scale;
+  const r = Math.max(S * 0.10, Math.min(S * 0.27, Math.max(bboxW, bboxH) * 0.52));
+
+  return { cx, cy, r, detected: true };
+}
+
+/**
+ * Smart face composite — detects where the face IS in the career image,
+ * then places the original face precisely there at the right scale.
+ *
+ * Steps:
+ *   1. Detect face centroid + radius in both images (YCbCr skin detection)
+ *   2. Crop the original face+hair region, scale to match career face size
+ *   3. Color/brightness match to career image lighting
+ *   4. Apply soft elliptical mask → transparent outside face area
+ *   5. Composite masked face onto career image at the detected position
+ */
 export async function compositeFaceOntoCareerImage(
   originalBase64: string,
   careerBase64: string,
@@ -20,109 +75,115 @@ export async function compositeFaceOntoCareerImage(
 ): Promise<string> {
   const S = outputSize;
 
-  // ── 1. Resize both to S×S (original: crop from top so face stays at top) ─
-  const [orig, career] = await Promise.all([
+  // ── 1. Resize both images ─────────────────────────────────────────────────
+  const [origBuf, careerBuf] = await Promise.all([
     sharp(Buffer.from(originalBase64, "base64"))
       .resize(S, S, { fit: "cover", position: "top" })
+      .removeAlpha()
       .png()
       .toBuffer(),
     sharp(Buffer.from(careerBase64, "base64"))
       .resize(S, S, { fit: "cover", position: "top" })
+      .removeAlpha()
       .png()
       .toBuffer(),
   ]);
 
-  // ── 2. Brightness-match original face to career image ─────────────────────
-  const [careerStats, origStats] = await Promise.all([
-    sharp(career).stats(),
-    sharp(orig).stats(),
+  // ── 2. Detect face regions in both images ─────────────────────────────────
+  const [careerFace, origFace] = await Promise.all([
+    detectFaceRegion(careerBuf, S),
+    detectFaceRegion(origBuf, S),
   ]);
-  const lum = (s: SharpStats) =>
-    s.channels.slice(0, 3).reduce((a: number, c: { mean: number }) => a + c.mean, 0) / 3;
-  const brightnessRatio = Math.min(1.4, Math.max(0.75, lum(careerStats) / (lum(origStats) + 1)));
 
-  const origBright = await sharp(orig)
-    .modulate({ brightness: brightnessRatio })
+  // ── 3. Crop original face + hair + neck region ────────────────────────────
+  const padFactor = 1.65;
+  const oCropR = origFace.r * padFactor;
+  const oL = Math.max(0, Math.round(origFace.cx - oCropR));
+  const oT = Math.max(0, Math.round(origFace.cy - oCropR * 0.95));
+  const oR = Math.min(S, Math.round(origFace.cx + oCropR));
+  const oB = Math.min(S, Math.round(origFace.cy + oCropR * 1.1));
+  const oW = Math.max(4, oR - oL);
+  const oH = Math.max(4, oB - oT);
+
+  // ── 4. Scale face patch to match career face size ─────────────────────────
+  const cCropR = careerFace.r * padFactor;
+  const scaleF = (cCropR * 2) / Math.max(oW, oH);
+  const tW = Math.max(4, Math.round(oW * scaleF));
+  const tH = Math.max(4, Math.round(oH * scaleF));
+
+  let facePatch = await sharp(origBuf)
+    .extract({ left: oL, top: oT, width: oW, height: oH })
+    .resize(tW, tH, { kernel: "lanczos3" })
     .png()
     .toBuffer();
 
-  // ── 3. Face oval mask (applied to original) ───────────────────────────────
-  // Shape: narrow rect at very top (just crown/hair) + wider oval for the face.
-  // The gradient makes it fade at the chin/neck level.
-  // Heavy blur (6% of S ≈ 46px) gives soft, seamless edges.
-  const stopFull = Math.round(S * 0.40); // opaque until here
-  const stopZero = Math.round(S * 0.60); // transparent from here
-  const blur      = Math.round(S * 0.060);
+  // ── 5. Per-channel color match to career image lighting ───────────────────
+  const cReg = {
+    left:   Math.max(0, Math.round(careerFace.cx - careerFace.r * 1.2)),
+    top:    Math.max(0, Math.round(careerFace.cy - careerFace.r * 1.0)),
+    width:  0,
+    height: 0,
+  };
+  cReg.width  = Math.min(Math.round(careerFace.r * 2.4), S - cReg.left);
+  cReg.height = Math.min(Math.round(careerFace.r * 2.4), S - cReg.top);
 
-  const faceMaskSvg = Buffer.from(`\
-<svg width="${S}" height="${S}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="${S}" gradientUnits="userSpaceOnUse">
-      <stop offset="0"           stop-color="white" stop-opacity="1"/>
-      <stop offset="${stopFull}" stop-color="white" stop-opacity="1"/>
-      <stop offset="${stopZero}" stop-color="white" stop-opacity="0"/>
-      <stop offset="${S}"        stop-color="white" stop-opacity="0"/>
-    </linearGradient>
-    <filter id="f" x="-10%" y="-5%" width="120%" height="115%">
-      <feGaussianBlur stdDeviation="${blur}"/>
-    </filter>
-  </defs>
-  <g filter="url(#f)">
-    <!-- Narrow rect at crown (avoids original background bleeding at corners) -->
-    <rect x="${Math.round(S*0.15)}" y="0"
-          width="${Math.round(S*0.70)}" height="${Math.round(S*0.18)}"
-          fill="url(#g)"/>
-    <!-- Wide oval for main face area -->
-    <ellipse cx="${Math.round(S*0.50)}" cy="${Math.round(S*0.28)}"
-             rx="${Math.round(S*0.36)}" ry="${Math.round(S*0.42)}"
-             fill="url(#g)"/>
-  </g>
-</svg>`);
-
-  // ── 4. Career lower-half mask (re-overlays outfit below face) ─────────────
-  // Transparent at top (show original face), opaque at bottom (career outfit).
-  const careerMaskSvg = Buffer.from(`\
-<svg width="${S}" height="${S}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="${S}" gradientUnits="userSpaceOnUse">
-      <stop offset="0"           stop-color="white" stop-opacity="0"/>
-      <stop offset="${stopFull}" stop-color="white" stop-opacity="0"/>
-      <stop offset="${stopZero}" stop-color="white" stop-opacity="1"/>
-      <stop offset="${S}"        stop-color="white" stop-opacity="1"/>
-    </linearGradient>
-    <filter id="f"><feGaussianBlur stdDeviation="${blur}"/></filter>
-  </defs>
-  <rect width="${S}" height="${S}" fill="url(#g)" filter="url(#f)"/>
-</svg>`);
-
-  // ── 5. Render both masks ───────────────────────────────────────────────────
-  const [faceMaskPng, careerMaskPng] = await Promise.all([
-    sharp(faceMaskSvg,   { density: 96 }).resize(S, S).png().toBuffer(),
-    sharp(careerMaskSvg, { density: 96 }).resize(S, S).png().toBuffer(),
+  const [cStats, pStats] = await Promise.all([
+    sharp(careerBuf).extract(cReg).stats(),
+    sharp(facePatch).stats(),
   ]);
 
-  // ── 6. Apply masks ─────────────────────────────────────────────────────────
-  const [origFaceLayer, careerOutfitLayer] = await Promise.all([
-    // Original: only the upper face area visible
-    sharp(origBright)
-      .composite([{ input: faceMaskPng, blend: "dest-in" }])
-      .png()
-      .toBuffer(),
-    // Career: only the lower outfit+background visible
-    sharp(career)
-      .composite([{ input: careerMaskPng, blend: "dest-in" }])
-      .png()
-      .toBuffer(),
-  ]);
+  const adj = (i: number) =>
+    Math.min(1.40, Math.max(0.72, cStats.channels[i].mean / (pStats.channels[i].mean + 1)));
 
-  // ── 7. Composite: career base → original face → career outfit on top ───────
-  const final = await sharp(career)             // base: full career image (background)
-    .composite([
-      { input: origFaceLayer,    blend: "over" }, // middle: original face (oval)
-      { input: careerOutfitLayer, blend: "over" }, // top: career outfit (lower half)
-    ])
+  facePatch = await sharp(facePatch)
+    .recomb([[adj(0), 0, 0], [0, adj(1), 0], [0, 0, adj(2)]])
+    .png()
+    .toBuffer();
+
+  // ── 6. Soft elliptical mask same size as face patch ───────────────────────
+  const blurSd = Math.round(tW * 0.11);
+  const maskSvg = Buffer.from(
+    `<svg width="${tW}" height="${tH}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="f" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="${blurSd}"/>
+        </filter>
+      </defs>
+      <ellipse cx="${Math.round(tW / 2)}" cy="${Math.round(tH * 0.46)}"
+               rx="${Math.round(tW * 0.46)}" ry="${Math.round(tH * 0.49)}"
+               fill="white" filter="url(#f)"/>
+    </svg>`
+  );
+
+  const maskBuf = await sharp(maskSvg, { density: 96 })
+    .resize(tW, tH)
+    .png()
+    .toBuffer();
+
+  // Applying mask makes face patch transparent outside the ellipse
+  const maskedPatch = await sharp(facePatch)
+    .composite([{ input: maskBuf, blend: "dest-in" }])
+    .png()
+    .toBuffer();
+
+  // ── 7. Paste onto career image at the detected face position ──────────────
+  const pL = Math.max(0, Math.round(careerFace.cx - tW / 2));
+  const pT = Math.max(0, Math.round(careerFace.cy - tH * 0.46));
+
+  const clW = Math.min(tW, S - pL);
+  const clH = Math.min(tH, S - pT);
+  let finalPatch = maskedPatch;
+  if (clW < tW || clH < tH) {
+    finalPatch = await sharp(maskedPatch)
+      .extract({ left: 0, top: 0, width: Math.max(1, clW), height: Math.max(1, clH) })
+      .png()
+      .toBuffer();
+  }
+
+  const result = await sharp(careerBuf)
+    .composite([{ input: finalPatch, left: pL, top: pT, blend: "over" }])
     .jpeg({ quality: 93 })
     .toBuffer();
 
-  return final.toString("base64");
+  return result.toString("base64");
 }

@@ -29,39 +29,19 @@ High-end studio photography, professional soft-box lighting, sharp focus, natura
 
 /**
  * Prompt for text-only models (OpenAI gpt-image-1, Stability SDXL, Pollinations).
- * Describes face features explicitly since these models have no face-identity injection.
+ * Optimised for a clean front-facing portrait so the face composite can detect
+ * the generated face and replace it precisely with the original photo's face.
  */
-export function buildCareerPromptFallback(career: Career, childContext?: string): string {
+export function buildCareerPromptFallback(career: Career, _childContext?: string): string {
   const accessories = career.accessories.join(", ");
 
-  return `Professional portrait photo of a young adult dressed as a ${career.nameEn}.
-
-FACE IDENTITY — HIGHEST PRIORITY — DO NOT CHANGE:
-- Preserve the person's exact face from the reference photo
-- Keep the same eyes: exact shape, color, size, and expression
-- Keep the same nose: exact shape and proportion
-- Keep the same mouth and lips: exact shape and smile
-- Keep the same skin tone, skin texture, and complexion exactly
-- Keep the same facial bone structure and proportions
-- The person must be instantly recognizable as the same individual, aged to late 20s
-
-COMPOSITION:
-- Tight head-and-shoulders portrait, face centered and front-facing
-- Natural smile matching the reference photo
-- Face fills the upper 55% of the frame
-- Sharp focus on the face — crystal clear, never blurry
-
-CAREER OUTFIT (dress only, never alter the face):
-- Wearing: ${accessories}
-- Background: ${career.environment}
-- ${career.promptTemplate}
-
-TECHNICAL QUALITY:
-- Photorealistic, 4K portrait photography
-- Warm professional lighting with soft shadows
-- Natural skin texture, sharp eyes, sharp facial details
-- No text, no watermarks
-${childContext ? `\nContext: ${childContext}` : ""}`;
+  return `Photorealistic professional portrait of a ${career.nameEn} in their late 20s.
+${career.promptTemplate}.
+Wearing ${accessories}.
+${career.environment} background.
+Head-and-shoulders close-up, face centered and front-facing, direct eye contact, natural confident expression.
+Face clearly visible, no face covering, sharp focus on face, professional studio lighting, soft shadows, 4K.
+No text, no watermarks, no cartoon, no illustration.`;
 }
 
 export function buildCareerPromptAr(career: Career): string {
