@@ -85,7 +85,7 @@ export class FalAIProvider implements AIProvider {
           input: {
             image_url: faceUrl,
             prompt: request.prompt,
-            strength: 0.65,
+            strength: 0.55,
             guidance_scale: 3.5,
             num_inference_steps: 28,
             num_images: 1,
