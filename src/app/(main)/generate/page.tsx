@@ -32,22 +32,61 @@ export default function GeneratePage() {
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [selectedCareer, setSelectedCareer] = useState<Career | null>(null);
   const [childName, setChildName] = useState("");
+  const [preprocessed, setPreprocessed] = useState<{ preprocessedBase64?: string; shouldEnhanceFace?: boolean } | null>(null);
+  const [photoWarnings, setPhotoWarnings] = useState<string[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [preprocessingPhoto, setPreprocessingPhoto] = useState(false);
   const labels = stepLabels[locale];
   const router = useRouter();
 
   const stepIndex = ["photo", "career", "loading", "result"].indexOf(step);
 
-  const handlePhotoReady = (base64: string) => {
+  const handlePhotoReady = async (base64: string) => {
     setPhotoBase64(base64);
     setPhotoPreview(`data:image/jpeg;base64,${base64}`);
-    setStep("career");
+    setPhotoError(null);
+    setPhotoWarnings([]);
+    setPreprocessed(null);
+    setPreprocessingPhoto(true);
+    try {
+      const res = await fetch("/api/preprocess", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64 }),
+      });
+      if (res.ok) {
+        const data = await res.json() as {
+          success: boolean;
+          processedBase64?: string;
+          rejectionReason?: string;
+          warnings?: string[];
+          quality?: { shouldEnhanceFace?: boolean };
+        };
+        if (data.success && data.processedBase64) {
+          setPreprocessed({ preprocessedBase64: data.processedBase64, shouldEnhanceFace: data.quality?.shouldEnhanceFace });
+          setPhotoWarnings(data.warnings ?? []);
+          setStep("career");
+        } else if (!data.success && data.rejectionReason) {
+          setPhotoError(data.rejectionReason);
+          return;
+        } else {
+          setStep("career");
+        }
+      } else {
+        setStep("career");
+      }
+    } catch {
+      setStep("career");
+    } finally {
+      setPreprocessingPhoto(false);
+    }
   };
 
   const handleCareerSelect = async (career: Career) => {
     setSelectedCareer(career);
     setStep("loading");
     try {
-      await generate(photoBase64!, career.id, locale, childName || undefined);
+      await generate(photoBase64!, career.id, locale, childName || undefined, preprocessed ?? undefined);
       setStep("result");
     } catch {
       setStep("career");
@@ -61,6 +100,10 @@ export default function GeneratePage() {
     setPhotoPreview(null);
     setSelectedCareer(null);
     setChildName("");
+    setPreprocessed(null);
+    setPhotoWarnings([]);
+    setPhotoError(null);
+    setPreprocessingPhoto(false);
   };
 
   if (step === "loading" && selectedCareer) {
@@ -144,7 +187,13 @@ export default function GeneratePage() {
                 />
               </div>
 
-              <PhotoUploader onPhotoReady={handlePhotoReady} locale={locale} />
+              <PhotoUploader
+                onPhotoReady={handlePhotoReady}
+                locale={locale}
+                warnings={photoWarnings}
+                photoError={photoError}
+                isProcessing={preprocessingPhoto}
+              />
             </motion.div>
           )}
 

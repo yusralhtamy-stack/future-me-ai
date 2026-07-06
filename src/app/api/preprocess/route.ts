@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 
 async function computeBlurScore(buffer: Buffer): Promise<number> {
-  // Laplacian variance — higher = sharper
   const { data } = await sharp(buffer)
     .greyscale()
     .resize(256, 256, { fit: "cover" })
@@ -17,10 +16,6 @@ async function computeBlurScore(buffer: Buffer): Promise<number> {
   return sumSq / pixels.length - mean * mean;
 }
 
-/**
- * YCbCr-based skin pixel detection — more robust than RGB across all skin tones.
- * Empirical bounds: Cb ∈ [77,127], Cr ∈ [133,173], Y > 60.
- */
 function isSkinPixel(r: number, g: number, b: number): boolean {
   const Y  =  0.299 * r + 0.587 * g + 0.114 * b;
   const Cb = 128 - 0.16874 * r - 0.33126 * g + 0.5 * b;
@@ -28,41 +23,82 @@ function isSkinPixel(r: number, g: number, b: number): boolean {
   return Y > 60 && Cb >= 77 && Cb <= 127 && Cr >= 133 && Cr <= 173;
 }
 
-/**
- * Returns the normalized centroid (cx, cy) of skin-colored pixels
- * found in the top 65 % of the image (where the face lives in portraits).
- * Falls back to (0.5, 0.3) when insufficient skin pixels are found.
- */
-async function detectFaceCenter(
-  buffer: Buffer
-): Promise<{ cx: number; cy: number; detected: boolean }> {
-  const DETECT_SIZE = 160;
+interface FaceAnalysis {
+  cx: number;
+  cy: number;
+  detected: boolean;
+  faceCount: number;
+  isOffCenter: boolean;
+  warnings: string[];
+}
+
+async function analyzeFace(buffer: Buffer): Promise<FaceAnalysis> {
+  const D = 160;
   const { data, info } = await sharp(buffer)
-    .resize(DETECT_SIZE, DETECT_SIZE, { fit: "fill" })
+    .resize(D, D, { fit: "fill" })
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
 
   const pixels = new Uint8Array(data);
   const ch = info.channels;
-  let sumX = 0, sumY = 0, count = 0;
-  const maxY = Math.floor(info.height * 0.65);
+  const maxY = Math.floor(D * 0.65);
+
+  // x-axis histogram of skin pixels — used to count distinct face regions
+  const xHistogram = new Array<number>(D).fill(0);
+  let sumX = 0, sumY = 0, totalSkin = 0;
+  let leftSkin = 0, rightSkin = 0;
 
   for (let y = 0; y < maxY; y++) {
-    for (let x = 0; x < info.width; x++) {
-      const i = (y * info.width + x) * ch;
+    for (let x = 0; x < D; x++) {
+      const i = (y * D + x) * ch;
       if (isSkinPixel(pixels[i], pixels[i + 1], pixels[i + 2])) {
-        sumX += x; sumY += y; count++;
+        xHistogram[x]++;
+        sumX += x;
+        sumY += y;
+        totalSkin++;
+        if (x < D / 2) leftSkin++; else rightSkin++;
       }
     }
   }
 
-  if (count < 80) return { cx: 0.5, cy: 0.3, detected: false };
-  return {
-    cx: sumX / count / info.width,
-    cy: sumY / count / info.height,
-    detected: true,
-  };
+  const warnings: string[] = [];
+
+  if (totalSkin < 80) {
+    return { cx: 0.5, cy: 0.3, detected: false, faceCount: 0, isOffCenter: false, warnings };
+  }
+
+  const cx = sumX / totalSkin / D;
+  const cy = sumY / totalSkin / D;
+
+  // Smooth x-histogram with window=5, then count peaks to detect multiple faces
+  const smoothed = xHistogram.map((_, i) => {
+    const w = 5;
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - w); j <= Math.min(D - 1, i + w); j++) { s += xHistogram[j]; n++; }
+    return s / n;
+  });
+
+  const peak = Math.max(...smoothed);
+  const valleyThreshold = peak * 0.15;
+
+  let inPeak = false;
+  let peakCount = 0;
+  for (const v of smoothed) {
+    if (!inPeak && v > valleyThreshold) { inPeak = true; peakCount++; }
+    else if (inPeak && v < valleyThreshold) { inPeak = false; }
+  }
+  const faceCount = peakCount >= 2 ? 2 : 1;
+
+  // Side-face: centroid x far from center OR strong asymmetry in left/right skin
+  const asymmetry = Math.abs(leftSkin - rightSkin) / (leftSkin + rightSkin);
+  const isOffCenter = cx < 0.25 || cx > 0.75 || asymmetry > 0.55;
+
+  if (isOffCenter) {
+    warnings.push("Face appears to be off-center or side-facing. For best results, use a front-facing photo.");
+  }
+
+  return { cx, cy, detected: true, faceCount, isOffCenter, warnings };
 }
 
 export async function POST(req: NextRequest) {
@@ -108,12 +144,24 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ── Face detection via YCbCr skin-tone centroid ───────────────────────────
-    const { cx, cy, detected } = await detectFaceCenter(buffer);
+    // ── Face analysis ─────────────────────────────────────────────────────────
+    const { cx, cy, detected, faceCount, isOffCenter, warnings } = await analyzeFace(buffer);
+
+    if (!detected) {
+      return NextResponse.json({
+        success: false,
+        rejectionReason: "No face detected in the photo. Please upload a clear photo showing the child's face.",
+      });
+    }
+
+    if (faceCount >= 2) {
+      return NextResponse.json({
+        success: false,
+        rejectionReason: "Multiple faces detected. Please upload a photo with only one child's face.",
+      });
+    }
 
     // ── Face-centered crop ────────────────────────────────────────────────────
-    // Crop 80 % of width; height = 1.2× crop width (portrait aspect).
-    // Position face center at 35 % from the top of the crop (includes forehead).
     const cropW = Math.round(width * 0.80);
     const cropH = Math.round(Math.min(height, cropW * 1.2));
     const left  = Math.max(0, Math.min(width  - cropW, Math.round(cx * width  - cropW / 2)));
@@ -130,9 +178,6 @@ export async function POST(req: NextRequest) {
       .toBuffer();
 
     // ── Enhancement ───────────────────────────────────────────────────────────
-    // 1. normalize()  — global histogram stretch (CLAHE approximation)
-    // 2. sharpen()    — unsharp mask for edge clarity
-    // 3. modulate()   — slight brightness + saturation lift
     const enhancedBuffer = await sharp(croppedBuffer)
       .normalize()
       .sharpen({ sigma: 1.5, m1: 0.5, m2: 4 })
@@ -142,7 +187,6 @@ export async function POST(req: NextRequest) {
 
     const processedBase64 = enhancedBuffer.toString("base64");
 
-    // Small face preview for UI (200×200)
     const previewBuffer = await sharp(enhancedBuffer)
       .resize(200, 200, { fit: "cover" })
       .jpeg({ quality: 80 })
@@ -153,11 +197,13 @@ export async function POST(req: NextRequest) {
       success: true,
       processedBase64,
       facePreviewBase64,
+      warnings,
       quality: {
-        brightness:       Math.round(brightness),
-        sharpness:        Math.round(blurScore),
-        faceDetected:     detected,
-        // Flag for the generate route: run CodeFormer when face is moderately blurry
+        brightness:        Math.round(brightness),
+        sharpness:         Math.round(blurScore),
+        faceDetected:      detected,
+        faceCount,
+        isOffCenter,
         shouldEnhanceFace: blurScore < 100,
       },
     });

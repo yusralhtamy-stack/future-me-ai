@@ -13,12 +13,22 @@ import { CAREERS } from "@/config/careers";
 import { compositeFaceOntoCareerImage } from "@/lib/image/face-composite";
 import sharp from "sharp";
 
+// fal.ai generation takes 15-60s; allow up to 5 minutes on Vercel Pro
+export const maxDuration = 300;
+
 const MAX_RETRIES = 3;
 
 const isSupabaseConfigured = () =>
   !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 
 const hasFalKey = () => !!(process.env.FAL_KEY || process.env.FAL_API_KEY);
+
+function isSkinPixel(r: number, g: number, b: number): boolean {
+  const Y  =  0.299 * r + 0.587 * g + 0.114 * b;
+  const Cb = 128 - 0.16874 * r - 0.33126 * g + 0.5 * b;
+  const Cr = 128 + 0.5 * r - 0.41869 * g - 0.08131 * b;
+  return Y > 60 && Cb >= 77 && Cb <= 127 && Cr >= 133 && Cr <= 173;
+}
 
 async function checkGeneratedImageQuality(base64: string): Promise<boolean> {
   try {
@@ -36,6 +46,36 @@ async function checkGeneratedImageQuality(base64: string): Promise<boolean> {
       .stats();
     const faceStdev = faceStats.channels.slice(0, 3).reduce((a, c) => a + c.stdev, 0) / 3;
     return faceStdev > 8;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Checks that the generated image has skin pixels in the expected face region
+ * (top 40%). If very few skin pixels are found, the face was likely missing
+ * or severely distorted — worth a retry.
+ */
+async function hasFaceInOutput(base64: string): Promise<boolean> {
+  try {
+    const buf = Buffer.from(base64, "base64");
+    const SIZE = 128;
+    const { data, info } = await sharp(buf)
+      .resize(SIZE, SIZE, { fit: "cover", position: "top" })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const px = new Uint8Array(data);
+    const maxY = Math.floor(SIZE * 0.45);
+    let skinCount = 0;
+    for (let y = 0; y < maxY; y++) {
+      for (let x = 0; x < SIZE; x++) {
+        const i = (y * SIZE + x) * info.channels;
+        if (isSkinPixel(px[i], px[i + 1], px[i + 2])) skinCount++;
+      }
+    }
+    // Face region should have at least 3% skin pixels
+    return skinCount > SIZE * maxY * 0.03;
   } catch {
     return true;
   }
@@ -199,12 +239,13 @@ export async function POST(req: NextRequest) {
       if (!candidateBase64) { lastError = "Failed to retrieve generated image"; continue; }
 
       const qualityOk = await checkGeneratedImageQuality(candidateBase64);
-      if (qualityOk || attempt === MAX_RETRIES) {
+      const facePresent = await hasFaceInOutput(candidateBase64);
+      if ((qualityOk && facePresent) || attempt === MAX_RETRIES) {
         generatedBase64 = candidateBase64;
         break;
       }
 
-      console.log(`Generation attempt ${attempt} failed quality check, retrying…`);
+      console.log(`Generation attempt ${attempt} failed quality/face check (quality=${qualityOk}, face=${facePresent}), retrying…`);
     }
 
     if (!generatedBase64) {

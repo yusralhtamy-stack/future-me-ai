@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react";
 import { useDropzone } from "react-dropzone";
 import { motion, AnimatePresence } from "framer-motion";
-import { Upload, RotateCcw, Check, X, ImageIcon } from "lucide-react";
+import { Upload, RotateCcw, Check, X, ImageIcon, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fileToBase64 } from "@/lib/utils";
@@ -12,7 +12,27 @@ import { validateImageFile } from "@/lib/validators/upload";
 interface PhotoUploaderProps {
   onPhotoReady: (base64: string) => void;
   locale: "en" | "ar";
+  warnings?: string[];
+  photoError?: string | null;
+  isProcessing?: boolean;
 }
+
+const PHOTO_TIPS = {
+  en: [
+    "Face looking straight at the camera",
+    "Good lighting — no shadows on face",
+    "Only one child in the photo",
+    "No sunglasses or face coverings",
+    "High resolution, not blurry",
+  ],
+  ar: [
+    "وجه الطفل مباشر أمام الكاميرا",
+    "إضاءة جيدة — بدون ظلال على الوجه",
+    "طفل واحد فقط في الصورة",
+    "بدون نظارات شمسية أو غطاء للوجه",
+    "صورة عالية الدقة وغير ضبابية",
+  ],
+};
 
 const t = {
   en: {
@@ -22,7 +42,8 @@ const t = {
     usePhoto: "Use This Photo",
     error: "Something went wrong",
     formats: "JPG, PNG, WEBP up to 10MB",
-    tip: "📸 For best results: clear, front-facing photo of the child's face",
+    tipsTitle: "For best results, use a photo where:",
+    warningsTitle: "Photo tips:",
   },
   ar: {
     dragHint: "اسحب وأفلت صورتك هنا",
@@ -31,11 +52,12 @@ const t = {
     usePhoto: "استخدام هذه الصورة",
     error: "حدث خطأ ما",
     formats: "JPG، PNG، WEBP حتى 10 ميغابايت",
-    tip: "📸 أفضل النتائج: صورة واضحة لوجه الطفل من الأمام",
+    tipsTitle: "للحصول على أفضل النتائج، استخدم صورة:",
+    warningsTitle: "تلميحات للصورة:",
   },
 };
 
-export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
+export function PhotoUploader({ onPhotoReady, locale, warnings = [], photoError, isProcessing = false }: PhotoUploaderProps) {
   const [preview, setPreview] = useState<string | null>(null);
   const [base64, setBase64] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,23 +113,58 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
             <div className="relative rounded-3xl overflow-hidden shadow-2xl">
               <img src={preview} alt="Preview" className="w-full aspect-square object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                className="absolute top-4 right-4 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center"
-              >
-                <Check className="h-4 w-4 text-white" />
-              </motion.div>
+              {isProcessing ? (
+                <motion.div
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  className="absolute top-4 right-4 w-8 h-8 bg-purple-500 rounded-full flex items-center justify-center"
+                >
+                  <Loader2 className="h-4 w-4 text-white animate-spin" />
+                </motion.div>
+              ) : photoError ? (
+                <motion.div
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  className="absolute top-4 right-4 w-8 h-8 bg-red-500 rounded-full flex items-center justify-center"
+                >
+                  <X className="h-4 w-4 text-white" />
+                </motion.div>
+              ) : (
+                <motion.div
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  className="absolute top-4 right-4 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center"
+                >
+                  <Check className="h-4 w-4 text-white" />
+                </motion.div>
+              )}
             </div>
-            <div className="flex gap-3">
+
+            {photoError && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-start gap-2 p-3 bg-red-50 dark:bg-red-950/30 rounded-xl text-red-600 text-sm"
+              >
+                <X className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium">{locale === "en" ? "Photo rejected" : "تم رفض الصورة"}</p>
+                  <p className="text-xs mt-0.5 opacity-80">{photoError}</p>
+                </div>
+              </motion.div>
+            )}
+
+            <div className={cn("flex gap-3", isProcessing && "opacity-60 pointer-events-none")}>
               <Button onClick={reset} variant="outline" className="flex-1">
                 <RotateCcw className="h-4 w-4" />
                 {text.retake}
               </Button>
-              <Button onClick={confirmPhoto} variant="magic" className="flex-1">
-                <Check className="h-4 w-4" />
-                {text.usePhoto}
-              </Button>
+              {!photoError && (
+                <Button onClick={confirmPhoto} variant="magic" className="flex-1" disabled={isProcessing}>
+                  {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                  {isProcessing ? (locale === "en" ? "Checking face…" : "جارٍ التحقق…") : text.usePhoto}
+                </Button>
+              )}
             </div>
           </motion.div>
         )}
@@ -161,7 +218,30 @@ export function PhotoUploader({ onPhotoReady, locale }: PhotoUploaderProps) {
               </motion.div>
             )}
 
-            <div className="text-center text-sm text-[var(--muted-foreground)]">{text.tip}</div>
+            {warnings.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-xl text-amber-700 dark:text-amber-400 text-sm space-y-1"
+              >
+                <div className="flex items-center gap-1 font-medium">
+                  <AlertTriangle className="h-4 w-4" />
+                  {text.warningsTitle}
+                </div>
+                {warnings.map((w, i) => <p key={i} className="text-xs ml-5">{w}</p>)}
+              </motion.div>
+            )}
+
+            <div className="p-3 bg-blue-50 dark:bg-blue-950/20 rounded-xl text-sm space-y-1">
+              <p className="font-medium text-blue-700 dark:text-blue-300 text-xs">{text.tipsTitle}</p>
+              <ul className="space-y-0.5 ml-1">
+                {PHOTO_TIPS[locale].map((tip, i) => (
+                  <li key={i} className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400">
+                    <span className="text-green-500">✓</span> {tip}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
