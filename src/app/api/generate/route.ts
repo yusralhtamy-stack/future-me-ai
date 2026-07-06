@@ -129,7 +129,10 @@ export async function POST(req: NextRequest) {
 
     // Identity-preserving models need a clean scene prompt; text-only models
     // get the explicit face-description version as a best-effort aid.
-    const prompt = aiProvider.name === "falai"
+    // Both fal.ai and OpenAI use image-to-image editing — they get the full
+    // identity-preserving edit prompt. Text-only fallback is for providers
+    // that generate from text alone and have no image input.
+    const prompt = (aiProvider.name === "falai" || aiProvider.name === "openai")
       ? buildCareerPrompt(career, childContext)
       : buildCareerPromptFallback(career, childContext);
 
