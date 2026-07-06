@@ -147,18 +147,40 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
-  // Soft elliptical mask — heavy blur hides the crop-box seam completely
-  const blurSd = Math.round(tW * 0.26);
+  // Sample the career background color outside the face region (4 border strips)
+  // and flatten the face patch against it — this makes the semi-transparent
+  // blurred edge blend with the actual career background instead of showing
+  // the original photo's dark studio backdrop.
+  const borderW = Math.max(2, Math.round(S * 0.04));
+  const borderStats = await sharp(careerBuf)
+    .extract({ left: 0, top: S - borderW, width: S, height: borderW })
+    .stats();
+  const bgR = Math.round(borderStats.channels[0].mean);
+  const bgG = Math.round(borderStats.channels[1].mean);
+  const bgB = Math.round(borderStats.channels[2].mean);
+
+  // Flatten face patch against career background color so edge pixels blend cleanly
+  const flatPatch = await sharp(facePatch)
+    .flatten({ background: { r: bgR, g: bgG, b: bgB } })
+    .png()
+    .toBuffer();
+
+  // Soft elliptical mask using SVG radial gradient — guaranteed zero at box edges
+  const cx2 = Math.round(tW / 2);
+  const cy2 = Math.round(tH * 0.46);
+  const rx2 = Math.round(tW * 0.44);
+  const ry2 = Math.round(tH * 0.44);
   const maskSvg = Buffer.from(
     `<svg width="${tW}" height="${tH}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <filter id="f" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="${blurSd}"/>
-        </filter>
+        <radialGradient id="g" cx="${cx2}" cy="${cy2}" r="${Math.max(rx2, ry2)}"
+                        fx="${cx2}" fy="${cy2}" gradientUnits="userSpaceOnUse">
+          <stop offset="55%" stop-color="white" stop-opacity="1"/>
+          <stop offset="80%" stop-color="white" stop-opacity="0.5"/>
+          <stop offset="100%" stop-color="white" stop-opacity="0"/>
+        </radialGradient>
       </defs>
-      <ellipse cx="${Math.round(tW / 2)}" cy="${Math.round(tH * 0.46)}"
-               rx="${Math.round(tW * 0.45)}" ry="${Math.round(tH * 0.45)}"
-               fill="white" filter="url(#f)"/>
+      <rect width="${tW}" height="${tH}" fill="url(#g)"/>
     </svg>`
   );
 
@@ -167,7 +189,7 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
-  const maskedPatch = await sharp(facePatch)
+  const maskedPatch = await sharp(flatPatch)
     .composite([{ input: maskBuf, blend: "dest-in" }])
     .png()
     .toBuffer();
