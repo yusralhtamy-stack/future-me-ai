@@ -1,11 +1,11 @@
 import type { AIProvider, ImageGenerationRequest, ImageGenerationResult } from "../types";
 
-const MODEL = "timbrooks/instruct-pix2pix";
-// Use the new HuggingFace router — requires a token with "Make calls to Inference Providers" permission.
+const MODEL = "black-forest-labs/FLUX.1-schnell";
 const API_URL = `https://router.huggingface.co/hf-inference/models/${MODEL}`;
 
 export class HuggingFaceProvider implements AIProvider {
   name = "huggingface";
+  isTextToImage = true;
 
   async generateImage(request: ImageGenerationRequest): Promise<ImageGenerationResult> {
     const start = Date.now();
@@ -24,16 +24,14 @@ export class HuggingFaceProvider implements AIProvider {
           "x-wait-for-model": "true",
         },
         body: JSON.stringify({
-          inputs: request.referenceImageBase64,
+          inputs: request.prompt,
           parameters: {
-            prompt: request.prompt,
-            negative_prompt: request.negativePrompt ?? "",
-            num_inference_steps: 25,
-            image_guidance_scale: 1.5,
-            guidance_scale: 7.5,
+            num_inference_steps: 4,
+            width: 768,
+            height: 1024,
           },
         }),
-        signal: AbortSignal.timeout(240_000),
+        signal: AbortSignal.timeout(120_000),
       });
 
       if (!res.ok) {

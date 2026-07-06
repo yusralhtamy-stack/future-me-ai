@@ -183,6 +183,22 @@ export function buildCareerPromptFallback(career: Career, _childContext?: string
   );
 }
 
+/**
+ * Prompt for T2I background generation — no person in the scene.
+ * The uploaded child will be composited on top after background removal.
+ */
+export function buildCareerBackgroundPrompt(career: Career): string {
+  const environment = getEnvironment(career);
+  const jobName = career.nameEn;
+
+  return (
+    `Professional ${jobName} background scene. ${environment}. ` +
+    `Empty room, no people, nobody present, no person, no human, no child. ` +
+    `Photorealistic, bright professional lighting, clean and tidy, high quality, 4K. ` +
+    `Suitable as a portrait photo background.`
+  );
+}
+
 export function buildCareerPromptAr(career: Career): string {
   return (
     `صورة احترافية واقعية لطفل يرتدي زي مهنة ${career.nameAr}. ` +

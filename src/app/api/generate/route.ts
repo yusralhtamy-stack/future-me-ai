@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getAIProvider } from "@/lib/ai/providers";
-import { buildCareerPrompt, buildCareerPromptFallback, buildNegativePrompt } from "@/lib/ai/prompt-builder";
+import { buildCareerPrompt, buildCareerBackgroundPrompt, buildNegativePrompt } from "@/lib/ai/prompt-builder";
+import { removeBackground, compositeChildOnBackground } from "@/lib/image/remove-background";
 import { compositeFaceOntoCareerImage } from "@/lib/image/face-composite";
 import { uploadOriginalImage, uploadGeneratedImage } from "@/lib/storage";
 import { createGeneratedImage, updateGeneratedImage } from "@/lib/db/queries/images";
@@ -125,10 +126,11 @@ export async function POST(req: NextRequest) {
     const aiProvider = getAIProvider();
     const childContext = childName ? `Child's name: ${childName}` : undefined;
 
-    // T2I providers (e.g. Pollinations) need a descriptive scene prompt;
-    // I2I providers get the instruction-style prompt that references the source image.
+    // T2I providers generate a background-only scene (no person).
+    // The uploaded child is composited on top after background removal.
+    // I2I providers (e.g. fal.ai FLUX Kontext) get the instruction-style prompt.
     const prompt = aiProvider.isTextToImage
-      ? buildCareerPromptFallback(career, childContext)
+      ? buildCareerBackgroundPrompt(career)
       : buildCareerPrompt(career, childContext);
 
     const negativePrompt = buildNegativePrompt();
@@ -213,15 +215,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: lastError ?? "AI generation failed after retries" }, { status: 500 });
     }
 
-    // ── Face composite (T2I providers only) ──────────────────────────────────
-    // Use the ORIGINAL full image (not the tight 512px preprocessed crop) — the
-    // preprocessed image has the face filling the whole frame which breaks the
-    // scale estimation inside compositeFaceOntoCareerImage.
+    // ── Composite uploaded child onto career background (T2I providers only) ─
+    // 1. Remove background from the uploaded photo (HF RMBG-1.4)
+    // 2. Place the actual child onto the generated career scene
+    // No face-swapping — the real child appears in the result.
     if (aiProvider.isTextToImage) {
       try {
-        generatedBase64 = await compositeFaceOntoCareerImage(imageBase64, generatedBase64);
+        const transparentChild = await removeBackground(imageBase64);
+        generatedBase64 = await compositeChildOnBackground(transparentChild, generatedBase64);
       } catch (err) {
-        console.warn("Face composite failed, using raw generation:", err);
+        console.warn("[generate] Background removal failed, falling back to face composite:", err);
+        try {
+          generatedBase64 = await compositeFaceOntoCareerImage(imageBase64, generatedBase64);
+        } catch (err2) {
+          console.warn("[generate] Face composite also failed, using raw generation:", err2);
+        }
       }
     }
 

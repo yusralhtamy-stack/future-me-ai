@@ -24,6 +24,8 @@ export function getAIProvider(): AIProvider {
   if (process.env.GEMINI_API_KEY) return new GeminiProvider();
   if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (process.env.STABILITY_API_KEY) return new StabilityProvider();
+  // FLUX.1-schnell via HuggingFace — free T2I, much better quality than Pollinations
+  if (process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
 
   // Free fallback: Pollinations T2I + face composite (no key required)
   return new PollinationsProvider();
