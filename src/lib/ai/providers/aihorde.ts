@@ -28,7 +28,7 @@ export class AIHordeProvider implements AIProvider {
           prompt: request.prompt,
           source_image: request.referenceImageBase64,
           source_processing: "img2img",
-          denoising_strength: 0.65,
+          denoising_strength: 0.50,
           models: ["Deliberate", "Realistic Vision 5.1", "stable_diffusion"],
           params: {
             width: 512,
