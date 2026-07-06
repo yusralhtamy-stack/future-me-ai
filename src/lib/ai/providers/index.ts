@@ -15,12 +15,14 @@ export function getAIProvider(): AIProvider {
   if (provider === "openai" && process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (provider === "pollinations") return new PollinationsProvider();
 
-  // Auto-detect: identity-preserving models first for best face fidelity
+  // Auto-detect: identity-preserving image-to-image models only.
+  // Pollinations is text-only and cannot preserve child identity — excluded.
   if (hasFalKey()) return new FalAIProvider();
   if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (process.env.STABILITY_API_KEY) return new StabilityProvider();
 
-  return new PollinationsProvider();
+  // No valid API key found — fal.ai (FAL_KEY) is required for generation.
+  throw new Error("No AI provider configured. Set FAL_KEY in your environment variables.");
 }
 
 export { OpenAIProvider } from "./openai";

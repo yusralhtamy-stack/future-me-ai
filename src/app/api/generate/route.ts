@@ -10,7 +10,6 @@ import { getUserByClerkId } from "@/lib/db/queries/users";
 import { checkRateLimit } from "@/lib/utils/rate-limit";
 import { uploadSchema } from "@/lib/validators/upload";
 import { CAREERS } from "@/config/careers";
-import { compositeFaceOntoCareerImage } from "@/lib/image/face-composite";
 import sharp from "sharp";
 
 // fal.ai generation takes 15-60s; allow up to 5 minutes on Vercel Pro
@@ -22,13 +21,6 @@ const isSupabaseConfigured = () =>
   !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 
 const hasFalKey = () => !!(process.env.FAL_KEY || process.env.FAL_API_KEY);
-
-function isSkinPixel(r: number, g: number, b: number): boolean {
-  const Y  =  0.299 * r + 0.587 * g + 0.114 * b;
-  const Cb = 128 - 0.16874 * r - 0.33126 * g + 0.5 * b;
-  const Cr = 128 + 0.5 * r - 0.41869 * g - 0.08131 * b;
-  return Y > 60 && Cb >= 77 && Cb <= 127 && Cr >= 133 && Cr <= 173;
-}
 
 async function checkGeneratedImageQuality(base64: string): Promise<boolean> {
   try {
@@ -46,36 +38,6 @@ async function checkGeneratedImageQuality(base64: string): Promise<boolean> {
       .stats();
     const faceStdev = faceStats.channels.slice(0, 3).reduce((a, c) => a + c.stdev, 0) / 3;
     return faceStdev > 8;
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Checks that the generated image has skin pixels in the expected face region
- * (top 40%). If very few skin pixels are found, the face was likely missing
- * or severely distorted — worth a retry.
- */
-async function hasFaceInOutput(base64: string): Promise<boolean> {
-  try {
-    const buf = Buffer.from(base64, "base64");
-    const SIZE = 128;
-    const { data, info } = await sharp(buf)
-      .resize(SIZE, SIZE, { fit: "cover", position: "top" })
-      .removeAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    const px = new Uint8Array(data);
-    const maxY = Math.floor(SIZE * 0.45);
-    let skinCount = 0;
-    for (let y = 0; y < maxY; y++) {
-      for (let x = 0; x < SIZE; x++) {
-        const i = (y * SIZE + x) * info.channels;
-        if (isSkinPixel(px[i], px[i + 1], px[i + 2])) skinCount++;
-      }
-    }
-    // Face region should have at least 3% skin pixels
-    return skinCount > SIZE * maxY * 0.03;
   } catch {
     return true;
   }
@@ -197,12 +159,7 @@ export async function POST(req: NextRequest) {
     // ── Generation with retry ─────────────────────────────────────────────────
     let generatedBase64: string | null = null;
     let lastError: string | null = null;
-    let resultMeta = {
-      provider: "",
-      model: "",
-      generationTime: 0,
-      preservesIdentity: false,
-    };
+    let resultMeta = { provider: "", model: "", generationTime: 0 };
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       const result = await aiProvider.generateImage({
@@ -223,7 +180,6 @@ export async function POST(req: NextRequest) {
         provider: result.provider,
         model: result.model,
         generationTime: result.generationTime,
-        preservesIdentity: result.preservesIdentity ?? false,
       };
 
       let candidateBase64 = result.imageBase64 ?? null;
@@ -239,13 +195,12 @@ export async function POST(req: NextRequest) {
       if (!candidateBase64) { lastError = "Failed to retrieve generated image"; continue; }
 
       const qualityOk = await checkGeneratedImageQuality(candidateBase64);
-      const facePresent = await hasFaceInOutput(candidateBase64);
-      if ((qualityOk && facePresent) || attempt === MAX_RETRIES) {
+      if (qualityOk || attempt === MAX_RETRIES) {
         generatedBase64 = candidateBase64;
         break;
       }
 
-      console.log(`Generation attempt ${attempt} failed quality/face check (quality=${qualityOk}, face=${facePresent}), retrying…`);
+      console.log(`Generation attempt ${attempt} failed quality check, retrying…`);
     }
 
     if (!generatedBase64) {
@@ -258,25 +213,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: lastError ?? "AI generation failed after retries" }, { status: 500 });
     }
 
-    // ── Face composite ────────────────────────────────────────────────────────
-    // Skip when the provider injects identity via face embeddings (fal.ai models).
-    // For text-only models, overlay the original face as a best-effort correction.
-    let finalBase64 = generatedBase64;
-    if (!resultMeta.preservesIdentity) {
-      try {
-        finalBase64 = await compositeFaceOntoCareerImage(referenceBase64, generatedBase64);
-      } catch (err) {
-        console.error("Face composite failed, using raw AI output:", err);
-      }
-    }
-
     // ── Upscaling ─────────────────────────────────────────────────────────────
-    // Real-ESRGAN (2×, face-enhance) when fal.ai key is present;
-    // otherwise Lanczos 2× via sharp (free, no API cost).
+    let finalBase64 = generatedBase64;
     try {
       finalBase64 = hasFalKey()
-        ? await upscaleWithRealESRGAN(finalBase64)
-        : await sharpUpscale(finalBase64);
+        ? await upscaleWithRealESRGAN(generatedBase64)
+        : await sharpUpscale(generatedBase64);
     } catch (err) {
       console.warn("Upscaling failed, using pre-upscale image:", err);
     }
@@ -314,7 +256,6 @@ export async function POST(req: NextRequest) {
         metadata: {
           provider: resultMeta.provider,
           model: resultMeta.model,
-          preservesIdentity: resultMeta.preservesIdentity,
         },
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),

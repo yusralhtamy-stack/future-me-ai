@@ -103,7 +103,6 @@ export class FalAIProvider implements AIProvider {
           provider: this.name,
           model: "flux-dev-i2i",
           generationTime: Date.now() - start,
-          preservesIdentity: true,
         };
       } catch (err) {
         console.warn("[FalAI] FLUX Dev I2I failed, falling back to PuLID:", err);
@@ -138,7 +137,6 @@ export class FalAIProvider implements AIProvider {
           provider: this.name,
           model: "pulid",
           generationTime: Date.now() - start,
-          preservesIdentity: true,
         };
       } catch (err) {
         console.warn("[FalAI] PuLID failed, falling back to IP-Adapter FaceID:", err);
@@ -166,7 +164,6 @@ export class FalAIProvider implements AIProvider {
         provider: this.name,
         model: "ip-adapter-faceid",
         generationTime: Date.now() - start,
-        preservesIdentity: true,
       };
     } catch (err) {
       return {
@@ -175,7 +172,6 @@ export class FalAIProvider implements AIProvider {
         provider: this.name,
         model: "falai",
         generationTime: Date.now() - start,
-        preservesIdentity: false,
       };
     }
   }
