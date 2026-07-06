@@ -14,11 +14,10 @@ export function getAIProvider(): AIProvider {
   if (provider === "gemini" && process.env.GEMINI_API_KEY) return new GeminiProvider();
   if (provider === "aihorde") return new AIHordeProvider();
 
-  // Auto-detect: try paid providers first (better quality), then free fallback
+  // Auto-detect: AI Horde first (confirmed I2I), then paid providers
   if (process.env.GEMINI_API_KEY) return new GeminiProvider();
   if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (process.env.STABILITY_API_KEY) return new StabilityProvider();
-  if (process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
 
   // AI Horde: always available, no key needed, real image-to-image (community GPUs)
   return new AIHordeProvider();
