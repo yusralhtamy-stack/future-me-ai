@@ -57,15 +57,20 @@ async function detectFaceRegion(buffer: Buffer, S: number): Promise<FaceRegion> 
 
 /**
  * Composites the child's face from the original photo onto the AI-generated
- * career image. Detects face positions in both images, color-matches the patch
- * to the career image lighting, and blends with a soft elliptical mask.
+ * career image. Both images are normalised to S×S first so all coordinate
+ * arithmetic stays in one space. Steps:
+ *   1. Detect face centroid + radius in both images (YCbCr skin detection)
+ *   2. Crop the original face+hair region, scale to match career face size
+ *   3. Skin-pixel colour match to career image lighting
+ *   4. Flatten patch against career background colour (no dark-halo bleed)
+ *   5. Apply soft radial-gradient mask (zero opacity at crop-box edge)
+ *   6. Composite masked face onto career image at the detected position
  */
 export async function compositeFaceOntoCareerImage(
   originalBase64: string,
   careerBase64: string,
-  outputSize = 768
 ): Promise<string> {
-  const S = outputSize;
+  const S = 768;
 
   const [origBuf, careerBuf] = await Promise.all([
     sharp(Buffer.from(originalBase64, "base64"))
@@ -85,7 +90,7 @@ export async function compositeFaceOntoCareerImage(
     detectFaceRegion(origBuf, S),
   ]);
 
-  // Crop original face + hair + neck region
+  // ── Crop original face + hair + neck ────────────────────────────────────
   const padFactor = 1.25;
   const oCropR = origFace.r * padFactor;
   const oL = Math.max(0, Math.round(origFace.cx - oCropR));
@@ -95,7 +100,7 @@ export async function compositeFaceOntoCareerImage(
   const oW = Math.max(4, oR - oL);
   const oH = Math.max(4, oB - oT);
 
-  // Scale face patch to match career face size
+  // ── Scale patch to match career face size ────────────────────────────────
   const cCropR = careerFace.r * padFactor;
   const scaleF = (cCropR * 2) / Math.max(oW, oH);
   const tW = Math.max(4, Math.round(oW * scaleF));
@@ -107,7 +112,7 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
-  // Skin-pixel-only color match to career face lighting
+  // ── Skin-pixel colour match ──────────────────────────────────────────────
   const cReg = {
     left:   Math.max(0, Math.round(careerFace.cx - careerFace.r * 1.1)),
     top:    Math.max(0, Math.round(careerFace.cy - careerFace.r * 0.9)),
@@ -147,36 +152,31 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
-  // Sample the career background color outside the face region (4 border strips)
-  // and flatten the face patch against it — this makes the semi-transparent
-  // blurred edge blend with the actual career background instead of showing
-  // the original photo's dark studio backdrop.
-  const borderW = Math.max(2, Math.round(S * 0.04));
+  // ── Flatten against career background to prevent dark-halo bleed ─────────
+  // Sample the career image's bottom border to get the background colour.
+  const borderH = Math.max(2, Math.round(S * 0.04));
   const borderStats = await sharp(careerBuf)
-    .extract({ left: 0, top: S - borderW, width: S, height: borderW })
+    .extract({ left: 0, top: S - borderH, width: S, height: borderH })
     .stats();
   const bgR = Math.round(borderStats.channels[0].mean);
   const bgG = Math.round(borderStats.channels[1].mean);
   const bgB = Math.round(borderStats.channels[2].mean);
 
-  // Flatten face patch against career background color so edge pixels blend cleanly
   const flatPatch = await sharp(facePatch)
     .flatten({ background: { r: bgR, g: bgG, b: bgB } })
     .png()
     .toBuffer();
 
-  // Soft elliptical mask using SVG radial gradient — guaranteed zero at box edges
+  // ── Radial gradient mask — zero at box edges, guaranteed no seam line ────
   const cx2 = Math.round(tW / 2);
   const cy2 = Math.round(tH * 0.46);
-  const rx2 = Math.round(tW * 0.44);
-  const ry2 = Math.round(tH * 0.44);
   const maskSvg = Buffer.from(
     `<svg width="${tW}" height="${tH}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <radialGradient id="g" cx="${cx2}" cy="${cy2}" r="${Math.max(rx2, ry2)}"
+        <radialGradient id="g" cx="${cx2}" cy="${cy2}" r="${Math.round(Math.max(tW, tH) * 0.52)}"
                         fx="${cx2}" fy="${cy2}" gradientUnits="userSpaceOnUse">
-          <stop offset="55%" stop-color="white" stop-opacity="1"/>
-          <stop offset="80%" stop-color="white" stop-opacity="0.5"/>
+          <stop offset="50%" stop-color="white" stop-opacity="1"/>
+          <stop offset="78%" stop-color="white" stop-opacity="0.5"/>
           <stop offset="100%" stop-color="white" stop-opacity="0"/>
         </radialGradient>
       </defs>
@@ -194,6 +194,7 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
+  // ── Paste onto career image ───────────────────────────────────────────────
   const pL = Math.max(0, Math.round(careerFace.cx - tW / 2));
   const pT = Math.max(0, Math.round(careerFace.cy - tH * 0.46));
 

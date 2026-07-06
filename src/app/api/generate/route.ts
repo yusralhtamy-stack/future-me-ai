@@ -212,11 +212,12 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Face composite (T2I providers only) ──────────────────────────────────
-    // Pollinations generates a generic child in costume; we paste the original
-    // child's face precisely onto the generated image to preserve identity.
+    // Use the ORIGINAL full image (not the tight 512px preprocessed crop) — the
+    // preprocessed image has the face filling the whole frame which breaks the
+    // scale estimation inside compositeFaceOntoCareerImage.
     if (aiProvider.isTextToImage) {
       try {
-        generatedBase64 = await compositeFaceOntoCareerImage(referenceBase64, generatedBase64);
+        generatedBase64 = await compositeFaceOntoCareerImage(imageBase64, generatedBase64);
       } catch (err) {
         console.warn("Face composite failed, using raw generation:", err);
       }
