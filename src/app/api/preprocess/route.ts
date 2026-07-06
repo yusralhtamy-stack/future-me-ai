@@ -80,7 +80,9 @@ async function analyzeFace(buffer: Buffer): Promise<FaceAnalysis> {
   });
 
   const peak = Math.max(...smoothed);
-  const valleyThreshold = peak * 0.15;
+  // 0.35 threshold: histogram must drop to 35% of peak to count as a face gap.
+  // 0.15 caused false positives — a hair part or ear shadow looks like two faces.
+  const valleyThreshold = peak * 0.35;
 
   let inPeak = false;
   let peakCount = 0;
