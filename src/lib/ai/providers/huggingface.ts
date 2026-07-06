@@ -1,8 +1,8 @@
 import type { AIProvider, ImageGenerationRequest, ImageGenerationResult } from "../types";
 
 const MODEL = "timbrooks/instruct-pix2pix";
-// Use the classic Serverless Inference API (not the new router) — only needs a plain read token.
-const API_URL = `https://api-inference.huggingface.co/models/${MODEL}`;
+// Use the new HuggingFace router — requires a token with "Make calls to Inference Providers" permission.
+const API_URL = `https://router.huggingface.co/hf-inference/models/${MODEL}`;
 
 export class HuggingFaceProvider implements AIProvider {
   name = "huggingface";
