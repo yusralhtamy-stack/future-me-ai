@@ -147,17 +147,17 @@ export async function compositeFaceOntoCareerImage(
     .png()
     .toBuffer();
 
-  // Soft elliptical mask — larger blur hides seam
-  const blurSd = Math.round(tW * 0.16);
+  // Soft elliptical mask — heavy blur hides the crop-box seam completely
+  const blurSd = Math.round(tW * 0.26);
   const maskSvg = Buffer.from(
     `<svg width="${tW}" height="${tH}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <filter id="f" x="-25%" y="-25%" width="150%" height="150%">
+        <filter id="f" x="-40%" y="-40%" width="180%" height="180%">
           <feGaussianBlur stdDeviation="${blurSd}"/>
         </filter>
       </defs>
       <ellipse cx="${Math.round(tW / 2)}" cy="${Math.round(tH * 0.46)}"
-               rx="${Math.round(tW * 0.41)}" ry="${Math.round(tH * 0.41)}"
+               rx="${Math.round(tW * 0.45)}" ry="${Math.round(tH * 0.45)}"
                fill="white" filter="url(#f)"/>
     </svg>`
   );
