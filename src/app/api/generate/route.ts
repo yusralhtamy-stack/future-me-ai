@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getAIProvider } from "@/lib/ai/providers";
-import { upscaleWithRealESRGAN } from "@/lib/ai/providers/falai";
-import { buildCareerPrompt, buildCareerPromptFallback, buildNegativePrompt } from "@/lib/ai/prompt-builder";
+import { buildCareerPrompt, buildNegativePrompt } from "@/lib/ai/prompt-builder";
 import { uploadOriginalImage, uploadGeneratedImage } from "@/lib/storage";
 import { createGeneratedImage, updateGeneratedImage } from "@/lib/db/queries/images";
 import { getCareerById } from "@/lib/db/queries/careers";
@@ -19,8 +18,6 @@ const MAX_RETRIES = 3;
 
 const isSupabaseConfigured = () =>
   !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-
-const hasFalKey = () => !!(process.env.FAL_KEY || process.env.FAL_API_KEY);
 
 async function checkGeneratedImageQuality(base64: string): Promise<boolean> {
   try {
@@ -129,12 +126,7 @@ export async function POST(req: NextRequest) {
 
     // Identity-preserving models need a clean scene prompt; text-only models
     // get the explicit face-description version as a best-effort aid.
-    // Both fal.ai and OpenAI use image-to-image editing — they get the full
-    // identity-preserving edit prompt. Text-only fallback is for providers
-    // that generate from text alone and have no image input.
-    const prompt = (aiProvider.name === "falai" || aiProvider.name === "openai")
-      ? buildCareerPrompt(career, childContext)
-      : buildCareerPromptFallback(career, childContext);
+    const prompt = buildCareerPrompt(career, childContext);
 
     const negativePrompt = buildNegativePrompt();
 
@@ -219,9 +211,7 @@ export async function POST(req: NextRequest) {
     // ── Upscaling ─────────────────────────────────────────────────────────────
     let finalBase64 = generatedBase64;
     try {
-      finalBase64 = hasFalKey()
-        ? await upscaleWithRealESRGAN(generatedBase64)
-        : await sharpUpscale(generatedBase64);
+      finalBase64 = await sharpUpscale(generatedBase64);
     } catch (err) {
       console.warn("Upscaling failed, using pre-upscale image:", err);
     }
