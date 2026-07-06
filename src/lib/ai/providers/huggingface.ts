@@ -1,9 +1,7 @@
+import { HfInference } from "@huggingface/inference";
 import type { AIProvider, ImageGenerationRequest, ImageGenerationResult } from "../types";
 
-// InstructPix2Pix: free image-editing model on HuggingFace.
-// Takes the uploaded photo + a text instruction → edits it (changes outfit/bg, keeps face).
 const MODEL = "timbrooks/instruct-pix2pix";
-const API_URL = `https://api-inference.huggingface.co/models/${MODEL}`;
 
 export class HuggingFaceProvider implements AIProvider {
   name = "huggingface";
@@ -13,46 +11,30 @@ export class HuggingFaceProvider implements AIProvider {
     const apiKey = process.env.HUGGINGFACE_API_KEY;
 
     if (!apiKey) {
-      return {
-        success: false,
-        error: "HUGGINGFACE_API_KEY is not set",
-        provider: this.name,
-        model: MODEL,
-        generationTime: Date.now() - start,
-      };
+      return { success: false, error: "HUGGINGFACE_API_KEY is not set", provider: this.name, model: MODEL, generationTime: 0 };
     }
 
     try {
-      const res = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          // Wait up to 60s for model to load on free tier instead of returning 503
-          "x-wait-for-model": "true",
+      const hf = new HfInference(apiKey);
+
+      const imageBuffer = Buffer.from(request.referenceImageBase64, "base64");
+      const imageBlob = new Blob([imageBuffer], { type: "image/jpeg" });
+
+      const resultBlob = await hf.imageToImage({
+        model: MODEL,
+        inputs: imageBlob,
+        parameters: {
+          prompt: request.prompt,
+          negative_prompt: request.negativePrompt ?? "",
+          num_inference_steps: 25,
+          image_guidance_scale: 1.5,
+          guidance_scale: 7.5,
         },
-        body: JSON.stringify({
-          inputs: request.referenceImageBase64,
-          parameters: {
-            prompt: request.prompt,
-            negative_prompt: request.negativePrompt ?? "",
-            num_inference_steps: 25,
-            image_guidance_scale: 1.5,
-            guidance_scale: 7.5,
-          },
-        }),
-        signal: AbortSignal.timeout(120_000),
       });
 
-      if (!res.ok) {
-        const errText = await res.text().catch(() => res.statusText);
-        let errMsg = `HuggingFace error ${res.status}: ${errText}`;
-        if (res.status === 503) errMsg = "Model is loading, please try again in 30 seconds";
-        if (res.status === 429) errMsg = "Rate limit reached on free tier, please wait a moment";
-        return { success: false, error: errMsg, provider: this.name, model: MODEL, generationTime: Date.now() - start };
-      }
+      const arrayBuffer = await resultBlob.arrayBuffer();
+      const imageBase64 = Buffer.from(arrayBuffer).toString("base64");
 
-      const imageBase64 = Buffer.from(await res.arrayBuffer()).toString("base64");
       return {
         success: true,
         imageBase64,
@@ -61,7 +43,10 @@ export class HuggingFaceProvider implements AIProvider {
         generationTime: Date.now() - start,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : "HuggingFace generation failed";
+      const cause = err instanceof Error && (err as NodeJS.ErrnoException).cause;
+      const causeMsg = cause instanceof Error ? `: ${cause.message}` : "";
+      const message = err instanceof Error ? `${err.message}${causeMsg}` : "HuggingFace generation failed";
+      console.error("[HuggingFace] Error:", message, err);
       return { success: false, error: message, provider: this.name, model: MODEL, generationTime: Date.now() - start };
     }
   }
