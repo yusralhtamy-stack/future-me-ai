@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getAIProvider } from "@/lib/ai/providers";
-import { buildCareerPrompt, buildNegativePrompt } from "@/lib/ai/prompt-builder";
+import { buildCareerPrompt, buildCareerPromptFallback, buildNegativePrompt } from "@/lib/ai/prompt-builder";
+import { compositeFaceOntoCareerImage } from "@/lib/image/face-composite";
 import { uploadOriginalImage, uploadGeneratedImage } from "@/lib/storage";
 import { createGeneratedImage, updateGeneratedImage } from "@/lib/db/queries/images";
 import { getCareerById } from "@/lib/db/queries/careers";
@@ -124,9 +125,11 @@ export async function POST(req: NextRequest) {
     const aiProvider = getAIProvider();
     const childContext = childName ? `Child's name: ${childName}` : undefined;
 
-    // Identity-preserving models need a clean scene prompt; text-only models
-    // get the explicit face-description version as a best-effort aid.
-    const prompt = buildCareerPrompt(career, childContext);
+    // T2I providers (e.g. Pollinations) need a descriptive scene prompt;
+    // I2I providers get the instruction-style prompt that references the source image.
+    const prompt = aiProvider.isTextToImage
+      ? buildCareerPromptFallback(career, childContext)
+      : buildCareerPrompt(career, childContext);
 
     const negativePrompt = buildNegativePrompt();
 
@@ -206,6 +209,17 @@ export async function POST(req: NextRequest) {
         }).catch(() => {});
       }
       return NextResponse.json({ error: lastError ?? "AI generation failed after retries" }, { status: 500 });
+    }
+
+    // ── Face composite (T2I providers only) ──────────────────────────────────
+    // Pollinations generates a generic child in costume; we paste the original
+    // child's face precisely onto the generated image to preserve identity.
+    if (aiProvider.isTextToImage) {
+      try {
+        generatedBase64 = await compositeFaceOntoCareerImage(referenceBase64, generatedBase64);
+      } catch (err) {
+        console.warn("Face composite failed, using raw generation:", err);
+      }
     }
 
     // ── Upscaling ─────────────────────────────────────────────────────────────

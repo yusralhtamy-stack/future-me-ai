@@ -1,5 +1,7 @@
 export interface AIProvider {
   name: string;
+  /** True for text-to-image providers — signals the route to use a descriptive prompt and apply face composite. */
+  isTextToImage?: boolean;
   generateImage(request: ImageGenerationRequest): Promise<ImageGenerationResult>;
 }
 

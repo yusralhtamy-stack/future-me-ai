@@ -4,6 +4,7 @@ import { StabilityProvider } from "./stability";
 import { HuggingFaceProvider } from "./huggingface";
 import { GeminiProvider } from "./gemini";
 import { AIHordeProvider } from "./aihorde";
+import { PollinationsProvider } from "./pollinations";
 
 export function getAIProvider(): AIProvider {
   const provider = process.env.AI_PROVIDER;
@@ -13,14 +14,15 @@ export function getAIProvider(): AIProvider {
   if (provider === "huggingface" && process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
   if (provider === "gemini" && process.env.GEMINI_API_KEY) return new GeminiProvider();
   if (provider === "aihorde") return new AIHordeProvider();
+  if (provider === "pollinations") return new PollinationsProvider();
 
-  // Auto-detect: AI Horde first (confirmed I2I), then paid providers
+  // Auto-detect paid providers first; fall back to Pollinations (free, T2I + face composite)
   if (process.env.GEMINI_API_KEY) return new GeminiProvider();
   if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (process.env.STABILITY_API_KEY) return new StabilityProvider();
 
-  // AI Horde: always available, no key needed, real image-to-image (community GPUs)
-  return new AIHordeProvider();
+  // Pollinations: always free, no key, fast flux-realism T2I — face composite applied in route
+  return new PollinationsProvider();
 }
 
 export { OpenAIProvider } from "./openai";
@@ -28,3 +30,4 @@ export { StabilityProvider } from "./stability";
 export { HuggingFaceProvider } from "./huggingface";
 export { GeminiProvider } from "./gemini";
 export { AIHordeProvider } from "./aihorde";
+export { PollinationsProvider } from "./pollinations";

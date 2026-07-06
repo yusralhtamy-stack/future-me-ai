@@ -4,6 +4,7 @@ const BASE_URL = "https://image.pollinations.ai/prompt";
 
 export class PollinationsProvider implements AIProvider {
   name = "pollinations";
+  isTextToImage = true;
 
   async generateImage(request: ImageGenerationRequest): Promise<ImageGenerationResult> {
     const start = Date.now();
