@@ -174,6 +174,8 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
+      console.log(`[generate] provider=${result.provider} preservesIdentity=${result.preservesIdentity ?? false}`);
+
       resultMeta = {
         provider: result.provider,
         model: result.model,

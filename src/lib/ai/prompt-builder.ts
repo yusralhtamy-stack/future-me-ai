@@ -134,21 +134,20 @@ function getEnvironment(career: Career): string {
 
 export function buildNegativePrompt(): string {
   return [
-    "adult", "man", "woman", "grown up", "teenager", "aged", "older", "mature",
-    "beard", "mustache", "stubble", "wrinkles", "adult face", "mature face", "adult features",
-    "different person", "different face", "changed identity", "wrong age", "wrong gender",
-    "masculine face", "feminine adult",
-    "deformed", "ugly", "blurry", "bad quality", "distorted face",
-    "multiple faces", "bad anatomy", "bad hands", "extra limbs", "missing limbs",
-    "text", "watermark", "logo",
-    "overexposed", "underexposed", "artifacts", "noise", "pixelated", "low resolution",
-    "ghost face", "face overlay", "double face", "two faces",
+    "different person", "different child", "identity change", "face morphing", "double face",
+    "blurry face", "adult face", "different face", "wrong person", "face swap artifact",
+    "ghost face", "deformed face", "distorted face", "extra eyes", "extra nose", "extra mouth",
+    "cartoon", "anime", "illustration", "low quality", "plastic skin", "oversaturated",
+    "incorrect anatomy", "bad anatomy", "duplicate face", "cropped face", "distorted ears",
+    "wrong hairstyle", "identity drift", "different eyes", "different nose", "different mouth",
+    "changed expression", "different skin tone", "aged", "older", "adult features",
+    "blurry", "noise", "artifacts", "watermark", "text", "logo",
   ].join(", ");
 }
 
 /**
- * Prompt for image-to-image models (FLUX Dev I2I) and identity-preserving models (PuLID).
- * Strongly locks the child's age, face, and identity while only changing outfit/background.
+ * Prompt for identity-preserving image-to-image models (FLUX Kontext).
+ * Uses "keep X, change Y" framing that FLUX Kontext responds to best.
  */
 export function buildCareerPrompt(career: Career, childContext?: string): string {
   const outfit = getOutfit(career);
@@ -156,13 +155,11 @@ export function buildCareerPrompt(career: Career, childContext?: string): string
   const jobName = career.nameEn;
 
   return (
-    `Edit this child photo into a realistic future ${jobName} portrait. ` +
-    `Keep the exact same child, same age, same face, same skin tone, same hair, same smile, and same facial structure. ` +
-    `Do not make the child older. Do not change gender. Do not create a different person. ` +
-    `Only change the outfit, professional props, and background. ` +
-    `Dress the child in age-appropriate ${jobName} clothing: ${outfit}. ` +
-    `Place the child in a realistic ${jobName} environment: ${environment}. ` +
-    `Natural lighting, high quality, realistic, sharp face, professional photography.` +
+    `Keep this child's exact face, eyes, nose, mouth, hairstyle, skin tone, and age completely unchanged. ` +
+    `Change only the clothing, background, and accessories. ` +
+    `Dress the child as a ${jobName}: ${outfit}. ` +
+    `Scene: ${environment}. ` +
+    `Ultra-realistic professional photography, natural skin texture, sharp facial details, photorealistic, 8K.` +
     (childContext ? ` ${childContext}` : "")
   );
 }

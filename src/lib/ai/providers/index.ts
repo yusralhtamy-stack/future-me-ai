@@ -5,10 +5,13 @@ import { HuggingFaceProvider } from "./huggingface";
 import { GeminiProvider } from "./gemini";
 import { AIHordeProvider } from "./aihorde";
 import { PollinationsProvider } from "./pollinations";
+import { FalAIProvider } from "./falai";
 
 export function getAIProvider(): AIProvider {
   const provider = process.env.AI_PROVIDER;
 
+  // Explicit override via AI_PROVIDER env var
+  if (provider === "falai") return new FalAIProvider();
   if (provider === "openai" && process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (provider === "stability" && process.env.STABILITY_API_KEY) return new StabilityProvider();
   if (provider === "huggingface" && process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
@@ -16,12 +19,13 @@ export function getAIProvider(): AIProvider {
   if (provider === "aihorde") return new AIHordeProvider();
   if (provider === "pollinations") return new PollinationsProvider();
 
-  // Auto-detect paid providers first; fall back to Pollinations (free, T2I + face composite)
+  // Auto-detect: fal.ai first (FLUX Kontext — best identity preservation)
+  if (process.env.FAL_KEY ?? process.env.FAL_API_KEY) return new FalAIProvider();
   if (process.env.GEMINI_API_KEY) return new GeminiProvider();
   if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
   if (process.env.STABILITY_API_KEY) return new StabilityProvider();
 
-  // Pollinations: always free, no key, fast flux-realism T2I — face composite applied in route
+  // Free fallback: Pollinations T2I + face composite (no key required)
   return new PollinationsProvider();
 }
 
@@ -31,3 +35,4 @@ export { HuggingFaceProvider } from "./huggingface";
 export { GeminiProvider } from "./gemini";
 export { AIHordeProvider } from "./aihorde";
 export { PollinationsProvider } from "./pollinations";
+export { FalAIProvider } from "./falai";
