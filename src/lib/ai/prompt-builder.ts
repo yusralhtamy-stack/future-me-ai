@@ -165,27 +165,8 @@ export function buildCareerPrompt(career: Career, childContext?: string): string
 }
 
 /**
- * Prompt for T2I full-portrait generation (FLUX.1-schnell, Pollinations).
- * Generates a child in career costume — face will be swapped out by compositeFaceOntoCareerImage.
- * The face must be frontal and clearly visible so the composite has a good target.
- */
-export function buildCareerPromptFallback(career: Career): string {
-  const outfit = getOutfit(career);
-  const environment = getEnvironment(career);
-  const jobName = career.nameEn;
-
-  return (
-    `Professional studio portrait photo of a young child as a ${jobName}. ${outfit}. ` +
-    `Head and shoulders, child looking directly into the camera, happy smile, face fully visible. ` +
-    `No hats covering the face, no masks, no sunglasses. ` +
-    `Soft bokeh background: ${environment}. ` +
-    `Front-facing portrait, face centered in frame, professional studio lighting, photorealistic, sharp focus.`
-  );
-}
-
-/**
  * Prompt for T2I background generation — no person in the scene.
- * @deprecated — background-removal approach was abandoned. Use buildCareerPromptFallback instead.
+ * The uploaded child is composited on top after background removal.
  */
 export function buildCareerBackgroundPrompt(career: Career): string {
   const environment = getEnvironment(career);
