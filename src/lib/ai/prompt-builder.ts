@@ -165,45 +165,19 @@ export function buildCareerPrompt(career: Career, childContext?: string): string
 }
 
 /**
- * Prompt for text-only fallback models (Pollinations).
- * Generates a front-facing child in career costume; face composite replaces generated face.
- */
-export function buildCareerPromptFallback(career: Career, _childContext?: string): string {
-  const outfit = getOutfit(career);
-  const environment = getEnvironment(career);
-  const jobName = career.nameEn;
-
-  return (
-    `Photorealistic portrait of a young child dressed as a ${jobName}. ` +
-    `Wearing ${outfit}. ` +
-    `${environment} background. ` +
-    `Head-and-shoulders close-up, face centered and front-facing, direct eye contact, happy natural expression. ` +
-    `Child's face clearly visible, no face covering, sharp focus on face, professional studio lighting. ` +
-    `No text, no watermarks, no cartoon, no illustration.`
-  );
-}
-
-/**
  * Prompt for T2I background generation — no person in the scene.
- * The uploaded child will be composited on top after background removal.
+ * The uploaded child is composited on top after background removal.
  */
 export function buildCareerBackgroundPrompt(career: Career): string {
   const environment = getEnvironment(career);
   const jobName = career.nameEn;
 
   return (
-    `Portrait photography backdrop for a ${jobName}. ` +
-    `${environment}, softly blurred with shallow depth of field. ` +
-    `No people, no person, empty scene. ` +
-    `Warm professional studio lighting from the front, bright and clean. ` +
-    `Photorealistic, high quality, suitable for compositing a child portrait in front.`
-  );
-}
-
-export function buildCareerPromptAr(career: Career): string {
-  return (
-    `صورة احترافية واقعية لطفل يرتدي زي مهنة ${career.nameAr}. ` +
-    `نفس الطفل، نفس العمر، نفس ملامح الوجه تماماً. ` +
-    `جودة عالية، إضاءة طبيعية.`
+    `Empty ${jobName} scene, no people, nobody present. ` +
+    `${environment}. ` +
+    `Clear visible floor or ground at the bottom of the frame. ` +
+    `Shallow depth of field bokeh, blurred background. ` +
+    `Soft even front lighting, bright and well-lit. ` +
+    `Photorealistic professional photography background.`
   );
 }

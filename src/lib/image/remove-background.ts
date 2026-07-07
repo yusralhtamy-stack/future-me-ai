@@ -61,8 +61,8 @@ export async function removeBackground(base64: string): Promise<string> {
     maskChannel = new Uint8Array(data);
   }
 
-  // Harden the mask: threshold + boost so there's no ghosting
-  // Values < 40 → fully transparent; values > 180 → fully opaque; in-between → boosted
+  // Harden the mask: threshold + boost so there's no ghosting.
+  // Values < 40 → fully transparent; values > 180 → fully opaque; in-between → boosted.
   const rgba = Buffer.alloc(iW * iH * 4);
   for (let i = 0; i < iW * iH; i++) {
     rgba[i * 4]     = origData[i * 4];
@@ -80,7 +80,8 @@ export async function removeBackground(base64: string): Promise<string> {
 
 /**
  * Places the background-removed child (transparent PNG) onto the career background.
- * Trims transparent border, scales child to fit portrait frame, centers in the scene.
+ * Trims transparent border, scales to fit portrait frame, adapts child brightness
+ * to match the background lighting, adds a soft ground shadow, then composites.
  */
 export async function compositeChildOnBackground(
   transparentChildBase64: string,
@@ -98,7 +99,7 @@ export async function compositeChildOnBackground(
   const rawChild = Buffer.from(transparentChildBase64, "base64");
   let childBuf: Buffer;
   try {
-    childBuf = await sharp(rawChild).trim({ threshold: 15 }).png().toBuffer();
+    childBuf = await sharp(rawChild).trim({ threshold: 20 }).png().toBuffer();
   } catch {
     childBuf = rawChild;
   }
@@ -118,12 +119,62 @@ export async function compositeChildOnBackground(
     .png()
     .toBuffer();
 
-  // Center horizontally; position so child is in the lower 60% of the background
+  // Center horizontally; position so child stands in the lower portion of the frame
   const left = Math.max(0, Math.round((BG_W - tW) / 2));
   const top  = Math.max(0, Math.round((BG_H - tH) * 0.55));
 
+  // ── Color/brightness adaptation ───────────────────────────────────────────
+  // Sample background brightness in the zone where the child will be placed,
+  // then adjust the child's brightness to match the scene lighting.
+  const zoneLeft = Math.min(left, BG_W - 10);
+  const zoneTop  = Math.min(top, BG_H - 10);
+  const zoneW    = Math.max(1, Math.min(tW, BG_W - zoneLeft));
+  const zoneH    = Math.max(1, Math.min(tH, BG_H - zoneTop));
+
+  const bgZoneStats = await sharp(bgBuf)
+    .extract({ left: zoneLeft, top: zoneTop, width: zoneW, height: zoneH })
+    .stats();
+  const bgBrightness = bgZoneStats.channels.slice(0, 3).reduce((a, c) => a + c.mean, 0) / 3;
+
+  const childStats = await sharp(resizedChild).stats();
+  const childBrightness = childStats.channels.slice(0, 3).reduce((a, c) => a + c.mean, 0) / 3;
+
+  const bRatio = Math.max(0.85, Math.min(1.25, bgBrightness / Math.max(childBrightness, 1)));
+
+  // Only apply modulation if the difference is meaningful (>5%)
+  const adaptedChild = Math.abs(bRatio - 1.0) > 0.05
+    ? await sharp(resizedChild).modulate({ brightness: bRatio }).png().toBuffer()
+    : resizedChild;
+
+  // ── Drop shadow at feet ────────────────────────────────────────────────────
+  // Elliptical shadow painted on the background just before the child layer.
+  const shadowW = Math.round(tW * 0.60);
+  const shadowH = Math.round(tW * 0.055);
+  const shadowCx = Math.round(tW / 2);
+  const shadowCy = tH - Math.round(shadowH / 2);
+  const shadowSvg = Buffer.from(
+    `<svg width="${tW}" height="${tH}" xmlns="http://www.w3.org/2000/svg">` +
+    `<defs>` +
+    `<radialGradient id="sg" cx="50%" cy="50%" r="50%">` +
+    `<stop offset="0%" stop-color="#000000" stop-opacity="0.38"/>` +
+    `<stop offset="100%" stop-color="#000000" stop-opacity="0"/>` +
+    `</radialGradient>` +
+    `</defs>` +
+    `<ellipse cx="${shadowCx}" cy="${shadowCy}" rx="${Math.round(shadowW / 2)}" ry="${shadowH}" fill="url(#sg)"/>` +
+    `</svg>`
+  );
+
+  const shadowLayer = await sharp(shadowSvg, { density: 96 })
+    .resize(tW, tH)
+    .png()
+    .toBuffer();
+
+  // ── Composite: background → shadow → child ────────────────────────────────
   const result = await sharp(bgBuf)
-    .composite([{ input: resizedChild, left, top, blend: "over" }])
+    .composite([
+      { input: shadowLayer, left, top, blend: "over" },
+      { input: adaptedChild, left, top, blend: "over" },
+    ])
     .jpeg({ quality: 93 })
     .toBuffer();
 
