@@ -95,11 +95,12 @@ export async function compositeChildOnBackground(
     .toBuffer();
 
   // Trim transparent border to get tight bounding box around the person
-  let childBuf = Buffer.from(transparentChildBase64, "base64");
+  const rawChild = Buffer.from(transparentChildBase64, "base64");
+  let childBuf: Buffer;
   try {
-    childBuf = await sharp(childBuf).trim({ threshold: 15 }).png().toBuffer();
+    childBuf = await sharp(rawChild).trim({ threshold: 15 }).png().toBuffer();
   } catch {
-    // trim failed — use original
+    childBuf = rawChild;
   }
 
   const childMeta = await sharp(childBuf).metadata();
