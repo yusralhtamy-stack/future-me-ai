@@ -192,10 +192,11 @@ export function buildCareerBackgroundPrompt(career: Career): string {
   const jobName = career.nameEn;
 
   return (
-    `Professional ${jobName} background scene. ${environment}. ` +
-    `Empty room, no people, nobody present, no person, no human, no child. ` +
-    `Photorealistic, bright professional lighting, clean and tidy, high quality, 4K. ` +
-    `Suitable as a portrait photo background.`
+    `Portrait photography backdrop for a ${jobName}. ` +
+    `${environment}, softly blurred with shallow depth of field. ` +
+    `No people, no person, empty scene. ` +
+    `Warm professional studio lighting from the front, bright and clean. ` +
+    `Photorealistic, high quality, suitable for compositing a child portrait in front.`
   );
 }
 
