@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getAIProvider } from "@/lib/ai/providers";
-import { buildCareerPrompt, buildCareerBackgroundPrompt, buildNegativePrompt } from "@/lib/ai/prompt-builder";
-import { removeBackground, compositeChildOnBackground } from "@/lib/image/remove-background";
+import { buildCareerPrompt, buildCareerPromptFallback, buildNegativePrompt } from "@/lib/ai/prompt-builder";
+import { compositeFaceOntoCareerImage } from "@/lib/image/face-composite";
 import { uploadOriginalImage, uploadGeneratedImage } from "@/lib/storage";
 import { createGeneratedImage, updateGeneratedImage } from "@/lib/db/queries/images";
 import { getCareerById } from "@/lib/db/queries/careers";
@@ -94,11 +94,11 @@ export async function POST(req: NextRequest) {
     const aiProvider = getAIProvider();
     const childContext = childName ? `Child's name: ${childName}` : undefined;
 
-    // T2I providers (HuggingFace, Pollinations) generate a background-only scene.
-    // The uploaded child is composited on top via RMBG-1.4 background removal.
-    // I2I providers (fal.ai FLUX Kontext) edit the image with identity preservation — use instruction prompt.
+    // T2I providers (HuggingFace, Pollinations) generate a full career portrait.
+    // The uploaded child's face is then composited onto the generated portrait.
+    // I2I providers (fal.ai FLUX Kontext) edit the image with identity preservation.
     const prompt = aiProvider.isTextToImage
-      ? buildCareerBackgroundPrompt(career)
+      ? buildCareerPromptFallback(career)
       : buildCareerPrompt(career, childContext);
 
     const negativePrompt = buildNegativePrompt();
@@ -156,20 +156,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: lastError ?? "AI generation failed after retries" }, { status: 500 });
     }
 
-    // ── Composite uploaded child onto career background (T2I path only) ──────
-    // 1. Remove background from the uploaded photo (HF RMBG-1.4 model)
-    // 2. Adapt child brightness to match the background scene
-    // 3. Add ground shadow and composite onto the career background
-    // I2I providers (fal.ai FLUX Kontext) already handle identity — skip.
+    // ── Face composite (T2I path only) ───────────────────────────────────────
+    // T2I generates a career portrait of a generic child — swap in the uploaded face.
+    // I2I providers (fal.ai FLUX Kontext) already preserve identity — skip.
     if (aiProvider.isTextToImage && !resultMeta.preservesIdentity) {
       const t0 = Date.now();
       try {
-        const transparentChild = await removeBackground(imageBase64);
-        generatedBase64 = await compositeChildOnBackground(transparentChild, generatedBase64);
-        console.log(`[generate] composite done in ${Date.now() - t0}ms`);
+        generatedBase64 = await compositeFaceOntoCareerImage(imageBase64, generatedBase64);
+        console.log(`[generate] face composite done in ${Date.now() - t0}ms`);
       } catch (err) {
-        // If background removal fails, keep the raw career background — do NOT face-blend
-        console.warn("[generate] Background removal/composite failed, using raw background:", err);
+        console.warn("[generate] Face composite failed, using raw generated image:", err);
       }
     }
 

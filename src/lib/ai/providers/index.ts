@@ -6,35 +6,43 @@ import { GeminiProvider } from "./gemini";
 import { AIHordeProvider } from "./aihorde";
 import { PollinationsProvider } from "./pollinations";
 import { FalAIProvider } from "./falai";
+import { ReplicateProvider } from "./replicate";
 
 export function getAIProvider(): AIProvider {
-  const provider = process.env.AI_PROVIDER;
+  const override = process.env.AI_PROVIDER;
 
-  // Explicit override via AI_PROVIDER env var
-  if (provider === "falai") return new FalAIProvider();
-  if (provider === "openai" && process.env.OPENAI_API_KEY) return new OpenAIProvider();
-  if (provider === "stability" && process.env.STABILITY_API_KEY) return new StabilityProvider();
-  if (provider === "huggingface" && process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
-  if (provider === "gemini" && process.env.GEMINI_API_KEY) return new GeminiProvider();
-  if (provider === "aihorde") return new AIHordeProvider();
-  if (provider === "pollinations") return new PollinationsProvider();
+  // Explicit override
+  if (override === "falai")       return new FalAIProvider();
+  if (override === "replicate")   return new ReplicateProvider();
+  if (override === "openai"    && process.env.OPENAI_API_KEY)       return new OpenAIProvider();
+  if (override === "stability" && process.env.STABILITY_API_KEY)    return new StabilityProvider();
+  if (override === "huggingface"&& process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
+  if (override === "gemini"    && process.env.GEMINI_API_KEY)       return new GeminiProvider();
+  if (override === "aihorde")     return new AIHordeProvider();
+  if (override === "pollinations") return new PollinationsProvider();
 
-  // Auto-detect: fal.ai first (FLUX Kontext — best identity preservation)
-  if (process.env.FAL_KEY ?? process.env.FAL_API_KEY) return new FalAIProvider();
-  if (process.env.GEMINI_API_KEY) return new GeminiProvider();
-  if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
-  if (process.env.STABILITY_API_KEY) return new StabilityProvider();
-  // FLUX.1-schnell via HuggingFace — free T2I, much better quality than Pollinations
-  if (process.env.HUGGINGFACE_API_KEY) return new HuggingFaceProvider();
-
-  // Free fallback: Pollinations T2I + face composite (no key required)
+  // Auto-detect priority:
+  // 1. fal.ai  — FLUX Kontext (true I2I identity preservation + Real-ESRGAN upscale)
+  // 2. Replicate — PhotoMaker v2 (identity-preserving face-driven generation)
+  // 3. OpenAI   — DALL-E 3 img2img
+  // 4. Stability — SDXL img2img
+  // 5. Gemini   — Imagen
+  // 6. HuggingFace — FLUX.1-schnell T2I + face composite (free, good quality)
+  // 7. Pollinations — last-resort free T2I + face composite
+  if (process.env.FAL_KEY          ?? process.env.FAL_API_KEY)   return new FalAIProvider();
+  if (process.env.REPLICATE_API_TOKEN)                           return new ReplicateProvider();
+  if (process.env.OPENAI_API_KEY)                                return new OpenAIProvider();
+  if (process.env.STABILITY_API_KEY)                             return new StabilityProvider();
+  if (process.env.GEMINI_API_KEY)                                return new GeminiProvider();
+  if (process.env.HUGGINGFACE_API_KEY)                           return new HuggingFaceProvider();
   return new PollinationsProvider();
 }
 
-export { OpenAIProvider } from "./openai";
+export { OpenAIProvider }    from "./openai";
 export { StabilityProvider } from "./stability";
 export { HuggingFaceProvider } from "./huggingface";
-export { GeminiProvider } from "./gemini";
-export { AIHordeProvider } from "./aihorde";
+export { GeminiProvider }    from "./gemini";
+export { AIHordeProvider }   from "./aihorde";
 export { PollinationsProvider } from "./pollinations";
-export { FalAIProvider } from "./falai";
+export { FalAIProvider }     from "./falai";
+export { ReplicateProvider } from "./replicate";
