@@ -31,7 +31,7 @@ export async function removeBackground(base64: string): Promise<string> {
       "Content-Type": "image/png",
       "x-wait-for-model": "true",
     },
-    body: inputBuf,
+    body: new Uint8Array(inputBuf),
     signal: AbortSignal.timeout(60_000),
   });
 
