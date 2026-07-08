@@ -26,14 +26,13 @@ export function getAIProvider(): AIProvider {
   // 2. Replicate — PhotoMaker v2 (identity-preserving face-driven generation)
   // 3. OpenAI   — DALL-E 3 img2img
   // 4. Stability — SDXL img2img
-  // 5. Gemini   — Imagen
-  // 6. HuggingFace — FLUX.1-schnell T2I + face composite (free, good quality)
-  // 7. Pollinations — last-resort free T2I + face composite
+  // 5. HuggingFace — FLUX.1-schnell T2I + face composite (free, reliable, no quota)
+  // 6. Pollinations — last-resort free T2I + face composite
+  // Note: Gemini excluded from auto-detect — free tier exhausts quickly; use AI_PROVIDER=gemini to force
   if (process.env.FAL_KEY          ?? process.env.FAL_API_KEY)   return new FalAIProvider();
   if (process.env.REPLICATE_API_TOKEN)                           return new ReplicateProvider();
   if (process.env.OPENAI_API_KEY)                                return new OpenAIProvider();
   if (process.env.STABILITY_API_KEY)                             return new StabilityProvider();
-  if (process.env.GEMINI_API_KEY)                                return new GeminiProvider();
   if (process.env.HUGGINGFACE_API_KEY)                           return new HuggingFaceProvider();
   return new PollinationsProvider();
 }
